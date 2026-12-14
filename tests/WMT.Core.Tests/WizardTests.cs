@@ -74,7 +74,7 @@ public class WizardTests
         Assert.Contains(plan.Changes, c => c.Setting == "stoich" && c.After.StartsWith("9.8")); Assert.Contains(plan.Changes, c => c.Setting == "reqFuel");
         Assert.DoesNotContain(plan.Changes, c => c.Setting == "nCylinders");                     // already 4
         WizardCatalog.Apply(plan, ed); Assert.Equal("9.8", ed.Get("stoich"));
-        Assert.Empty(w.Plan(V, A(("cyl", "4"), ("liters", "1.8"), ("cc", "440"), ("fuel", "E85"), ("asp", "Naturally aspirated"), ("odd", "No")), ed).Changes.Where(c => c.Setting is "stoich"));   // second run sees the edit
+        Assert.DoesNotContain(w.Plan(V, A(("cyl", "4"), ("liters", "1.8"), ("cc", "440"), ("fuel", "E85"), ("asp", "Naturally aspirated"), ("odd", "No")), ed).Changes, c => c.Setting is "stoich");   // second run sees the edit
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class WizardTests
         Assert.Empty(plan.Skipped); Assert.Contains(plan.Changes, c => c.Setting == "RevLimNormal2" && c.Before == "7000");
         var o = WizardCatalog.Apply(plan, ed); Assert.Empty(o.Errors); Assert.Equal("7500", ed.Get("RevLimNormal2"));
         var basics = new EngineBasicsWizard().Plan(V, A(("cyl", "4"), ("liters", "1.8"), ("cc", "440"), ("fuel", "Gasoline"), ("asp", "Naturally aspirated"), ("odd", "No")), ed);
-        Assert.Empty(basics.Skipped.Where(s => s.StartsWith("reqFuel")));
+        Assert.DoesNotContain(basics.Skipped, s => s.StartsWith("reqFuel"));
         Assert.Equal(before, File.ReadAllBytes(msq));
     }
 }

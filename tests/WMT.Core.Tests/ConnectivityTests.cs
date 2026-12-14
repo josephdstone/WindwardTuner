@@ -134,6 +134,13 @@ public class DesktopAndEfficiencyTests
         Assert.InRange(shown, 19, 21);   // ~10 Hz
     }
 
+    // Windows refuses a plain File.ReadAllLines on a file another handle still has open for writing; open it shared, as a log viewer would.
+    static string[] ReadWhileOpen(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var sr = new StreamReader(fs); var lines = new List<string>(); string? l; while ((l = sr.ReadLine()) != null) lines.Add(l); return [.. lines];
+    }
+
     [Fact]
     public void Logger_flushes_on_a_timer_not_every_row_and_always_on_dispose()
     {
@@ -145,12 +152,12 @@ public class DesktopAndEfficiencyTests
             using (var log = new Logging.CsvLogger(path, def, flushInterval: TimeSpan.FromHours(1)))
             {
                 for (int i = 0; i < 5; i++) log.Write(f);
-                Assert.Equal(2, File.ReadAllLines(path).Length);      // only the header reached disk so far
+                Assert.Equal(2, ReadWhileOpen(path).Length);      // only the header reached disk so far
                 log.Flush();
-                Assert.Equal(7, File.ReadAllLines(path).Length);
+                Assert.Equal(7, ReadWhileOpen(path).Length);
                 log.Write(f);
             }
-            Assert.Equal(8, File.ReadAllLines(path).Length);          // dispose flushed the last row
+            Assert.Equal(8, ReadWhileOpen(path).Length);          // dispose flushed the last row
         }
         finally { File.Delete(path); }
     }

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Desktop (Windows/macOS/Linux) USB-serial and Bluetooth-COM transport. Kept out of WMT.Core so phone builds don't carry it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+    <ProjectReference Include="..\WMT.Core\WMT.Core.csproj" />
+  </ItemGroup>
+</Project>

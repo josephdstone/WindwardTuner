@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Shell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+       xmlns:local="clr-namespace:WMT.App"
+       x:Class="WMT.App.AppShell"
+       BackgroundColor="{StaticResource Bg0}"
+       Shell.TabBarBackgroundColor="{StaticResource Bg1}"
+       Shell.TabBarTitleColor="{StaticResource Accent}"
+       Shell.TabBarUnselectedColor="{StaticResource TextDim}"
+       Shell.NavBarIsVisible="False">
+  <TabBar>
+    <ShellContent Title="Dashboard" ContentTemplate="{DataTemplate local:DashboardPage}" />
+    <ShellContent Title="Tune" ContentTemplate="{DataTemplate local:TunePage}" />
+    <ShellContent Title="Settings" ContentTemplate="{DataTemplate local:SettingsPage}" />
+    <ShellContent Title="Setup" ContentTemplate="{DataTemplate local:SetupPage}" />
+  </TabBar>
+</Shell>

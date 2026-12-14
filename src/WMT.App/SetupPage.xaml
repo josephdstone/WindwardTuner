@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="WMT.App.SetupPage" BackgroundColor="{StaticResource Bg0}" ios:Page.UseSafeArea="True">
+  <ScrollView>
+    <VerticalStackLayout Padding="20" Spacing="18" MaximumWidthRequest="640">
+      <Label Text="Setup" Style="{StaticResource Heading}" FontSize="28" />
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="Vehicle" Style="{StaticResource Heading}" />
+          <Picker x:Name="VehiclePicker" Title="Vehicle" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" SelectedIndexChanged="OnVehiclePicked" />
+          <FlexLayout Wrap="Wrap">
+            <Button Text="New" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnNew" />
+            <Button Text="Duplicate" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnDuplicate" />
+            <Button Text="Delete" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnDelete" />
+          </FlexLayout>
+          <Label Style="{StaticResource Caption}" Text="Each vehicle keeps its own INI, tune, logs, adapter and gauge limits, like a TunerStudio project." />
+          <Label x:Name="LockNote" Style="{StaticResource Caption}" TextColor="{StaticResource Danger}" IsVisible="False" Text="Stop the connection on the Dashboard to change vehicles or settings." />
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="Vehicle details" Style="{StaticResource Heading}" />
+          <Entry x:Name="NameEntry" Placeholder="Name, e.g. NB Miata" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" FontFamily="InterRegular" />
+          <Editor x:Name="NotesEntry" Placeholder="Notes (engine, injectors, wideband, etc.)" AutoSize="TextChanges" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" FontFamily="InterRegular" />
+          <Picker x:Name="O2Picker" Title="Oxygen sensor" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" />
+          <HorizontalStackLayout Spacing="12">
+            <Switch x:Name="CelsiusSwitch" />
+            <Label Text="Temperatures in °C" Style="{StaticResource Caption}" VerticalOptions="Center" FontSize="15" />
+          </HorizontalStackLayout>
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto">
+            <Label Text="Gauge max RPM" Style="{StaticResource Caption}" />
+            <Label Text="Redline RPM" Style="{StaticResource Caption}" Grid.Column="1" />
+            <Label Text="MAP max kPa" Style="{StaticResource Caption}" Grid.Column="2" />
+            <Entry x:Name="RpmMaxEntry" Grid.Row="1" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" />
+            <Entry x:Name="RedlineEntry" Grid.Row="1" Grid.Column="1" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" />
+            <Entry x:Name="MapMaxEntry" Grid.Row="1" Grid.Column="2" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" />
+          </Grid>
+          <Label x:Name="Problem" Style="{StaticResource Caption}" TextColor="{StaticResource Danger}" />
+          <Button Text="Save vehicle" Style="{StaticResource PrimaryButton}" Clicked="OnSave" />
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="ECU adapter" Style="{StaticResource Heading}" />
+          <Entry x:Name="TargetEntry" Placeholder="Bluetooth name, or IP address" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" FontFamily="InterRegular" Completed="OnTargetChanged" Unfocused="OnTargetChanged" />
+          <Button Text="Scan for Bluetooth adapters" Style="{StaticResource SecondaryButton}" Clicked="OnScan" />
+          <Label Style="{StaticResource Caption}" Text="BLE adapter name (works on iPhone and Android), an IP address for a Wi-Fi bridge, com:COM3 or serial:/dev/tty.usbserial on desktop." />
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="This vehicle's tune files" Style="{StaticResource Heading}" />
+          <Label x:Name="IniStatus" Style="{StaticResource Caption}" />
+          <HorizontalStackLayout Spacing="10">
+            <Button Text="Import INI" Style="{StaticResource SecondaryButton}" Clicked="OnImportIni" />
+            <Button Text="Import tune (.msq)" Style="{StaticResource SecondaryButton}" Clicked="OnImportMsq" />
+          </HorizontalStackLayout>
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="Tunes" Style="{StaticResource Heading}" />
+          <Label Style="{StaticResource Caption}" Text="Every imported, downloaded or edited tune is kept. Reading a tune from the ECU only reads; it never changes the car. Best with the engine off, key on." />
+          <Button x:Name="ReadBtn" Text="Read tune from ECU" Style="{StaticResource PrimaryButton}" Clicked="OnReadTune" />
+          <ProgressBar x:Name="ReadProgress" IsVisible="False" ProgressColor="{StaticResource Accent}" />
+          <Label x:Name="ReadStatus" Style="{StaticResource Caption}" />
+          <Picker x:Name="TunePicker" Title="Saved tunes" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" />
+          <FlexLayout Wrap="Wrap">
+            <Button Text="Use this tune" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnUseTune" />
+            <Button Text="Compare with current" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnCompareTune" />
+            <Button Text="Delete" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnDeleteTune" />
+          </FlexLayout>
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="12">
+          <Label Text="Display" Style="{StaticResource Heading}" />
+          <Picker x:Name="ThemePicker" Title="Theme" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" SelectedIndexChanged="OnThemeChanged" />
+        </VerticalStackLayout>
+      </Border>
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

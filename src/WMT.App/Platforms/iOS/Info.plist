@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>MinimumOSVersion</key><string>15.0</string>
+  <key>XSAppIconAssets</key><string>Assets.xcassets/appicon.appiconset</string>
+  <!-- Required for talking to a Wi-Fi serial adapter on the car's local network -->
+  <key>NSLocalNetworkUsageDescription</key><string>Connects to your Wi-Fi ECU adapter to read live engine data.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Connects to your Bluetooth ECU adapter to read live engine data.</string>
+</dict></plist>

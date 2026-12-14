@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="WMT.App.DashboardPage"
+             ios:Page.UseSafeArea="True"
+             Shell.NavBarIsVisible="False">
+  <Grid RowDefinitions="*,Auto">
+    <!-- The whole dashboard is one drawing surface: cheapest to redraw on older devices and identical on every platform. -->
+    <GraphicsView x:Name="Canvas" Grid.Row="0" />
+    <HorizontalStackLayout Grid.Row="1" HorizontalOptions="Center" Spacing="12" Padding="16,6,16,14">
+      <Button x:Name="PrimaryBtn" Style="{StaticResource PrimaryButton}" Text="Connect" Clicked="OnPrimary" />
+      <Button x:Name="DemoBtn" Style="{StaticResource SecondaryButton}" Text="Try demo" Clicked="OnDemo" />
+    </HorizontalStackLayout>
+  </Grid>
+</ContentPage>

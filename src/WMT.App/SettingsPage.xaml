@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="WMT.App.SettingsPage" BackgroundColor="{StaticResource Bg0}" ios:Page.UseSafeArea="True">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="12,8" RowSpacing="8">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+      <Button x:Name="BackBtn" Text="‹ Back" Style="{StaticResource SecondaryButton}" IsVisible="False" Clicked="OnBack" />
+      <Label x:Name="Head" Grid.Column="1" Style="{StaticResource Heading}" VerticalOptions="Center" />
+      <Button x:Name="WizBtn" Grid.Column="2" Text="Wizards" Style="{StaticResource SecondaryButton}" IsVisible="False" Clicked="OnWizards" />
+    </Grid>
+    <Picker x:Name="MenuPicker" Grid.Row="1" Title="Menu" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" SelectedIndexChanged="OnMenu" />
+    <ScrollView Grid.Row="2"><VerticalStackLayout x:Name="Stack" Spacing="6" /></ScrollView>
+    <FlexLayout x:Name="EditBar" Grid.Row="3" IsVisible="False" Wrap="Wrap" AlignItems="Center" JustifyContent="Center">
+      <Label x:Name="EditInfo" Style="{StaticResource Caption}" Margin="4" />
+      <Button Text="Undo" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnUndo" />
+      <Button Text="Review" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnReview" />
+      <Button Text="Save as new version" Style="{StaticResource PrimaryButton}" Margin="4" Clicked="OnSave" />
+    </FlexLayout>
+  </Grid>
+</ContentPage>

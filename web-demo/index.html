@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windward Tuner: clickable demo</title>
+<meta name="claude:search" content="An interactive browser mock-up of a car engine dashboard and fuel-table editor. Start a simulated drive to watch an RPM gauge, air-fuel ratio, manifold pressure and temperature tiles move, switch night and daylight themes, and click cells in a heat-map tuning table to nudge values with undo. Similar in spirit to TunerStudio-style tuning software. All data is simulated.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg0:#090C12;--bg1:#111723;--bg2:#1A2232;--stroke:#263148;--text:#F3F6FB;--dim:#98A4BA;--accent:#4CC9F0;--warn:#FFB547;--btn:#06121A}
+body.day{--bg0:#EEF1F6;--bg1:#FFFFFF;--bg2:#E4E9F1;--stroke:#C5CEDD;--text:#0B1220;--dim:#44516A;--accent:#07709F;--warn:#B45F00;--btn:#fff}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg0);color:var(--text);font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+nav{display:flex;gap:8px;padding:10px 12px;align-items:center;flex-wrap:wrap}
+nav .sp{flex:1}
+button{font:500 14px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:14px;border:1px solid var(--stroke);background:var(--bg2);color:var(--text);cursor:pointer}
+button.p{background:var(--accent);color:var(--btn);border:0;font-weight:700}
+#tbl{max-width:100%;flex:1 1 100%}
+select{font:500 14px Inter,sans-serif;min-height:44px;border-radius:14px;border:1px solid var(--stroke);background:var(--bg2);color:var(--text);padding:0 10px}
+button.on{outline:2px solid var(--accent)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+main{flex:1;min-height:0;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+.bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:8px 12px 12px;align-items:center}
+.note{font-size:12px;color:var(--dim);text-align:center;padding:0 12px 8px}
+#info{font-size:13px;color:var(--dim);flex:1;min-width:200px;text-align:center}
+.btnlike{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:14px;border:1px solid var(--stroke);background:var(--bg2);cursor:pointer;font:500 14px Inter,sans-serif}
+.imp:focus-within .btnlike{outline:3px solid var(--accent)}
+dialog{border:1px solid var(--stroke);border-radius:20px;background:var(--bg1);color:var(--text);max-width:520px;width:calc(100% - 24px);padding:18px}
+dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px}dialog label{display:block;font-size:12px;color:var(--dim);margin:8px 0;flex:1}
+dialog input,dialog select{display:block;width:100%;min-height:44px;margin-top:4px;border-radius:12px;border:1px solid var(--stroke);background:var(--bg2);color:var(--text);padding:0 10px;font:500 14px Inter,sans-serif}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}.row>label{min-width:140px}.err{color:#FF5470;font-size:13px;min-height:18px}.plan{font-size:13px;background:var(--bg2);border-radius:12px;padding:10px;margin:8px 0;white-space:pre-wrap}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<nav>
+  <select id="veh" aria-label="Vehicle"><option value="0">NB Miata</option><option value="1">Project Truck</option><option value="2">Track Car</option></select><button id="tDash" class="on">Dashboard</button><button id="tTune">Tune</button><span class="sp"></span>
+  <button id="bNew">New project</button><button id="bDemo" class="p">Start demo</button><button id="bTheme">Daylight</button>
+</nav>
+<main><canvas id="c" role="img" aria-label="Simulated engine dashboard"></canvas></main>
+<div id="bar" class="bar hide">
+  <span id="info">Tap a cell</span>
+  <select id="tbl" class="hide" aria-label="Table"></select><button id="m1">−1%</button><button id="p1">+1%</button><button id="sm">Smooth</button><button id="un">Undo</button><button id="rs">Reset</button>
+</div>
+<div class="bar" style="padding-top:0"><label class="imp"><input id="imp" type="file" accept=".msq,.xml" hidden><span class="btnlike">Import your tune (.msq)</span></label><select id="ver" class="hide" aria-label="Tune version"></select><button id="sv" class="hide">Save as new version</button><button id="cmp" class="hide">Compare with current</button><span id="impmsg" class="note" style="padding:0;flex-basis:100%"></span></div>
+<div class="note">Browser mock-up of the app's screens with simulated data. The real app is not running here, and nothing talks to an ECU.</div>
+<dialog id="np"><form method="dialog" id="npf">
+<h2>New project</h2><p class="note" style="padding:0;text-align:left">Tell us about the car. The answers fill in a few basic settings of a starting tune; nothing is sent to a car.</p>
+<label>Project name<input id="n_name" required placeholder="e.g. NB Miata"></label>
+<div class="row"><label>Make<input id="n_make"></label><label>Model<input id="n_model"></label></div>
+<div class="row"><label>Cylinders<select id="n_cyl"></select></label><label>Engine size (L)<input id="n_l" type="number" step="0.1" min="0.1" max="12" value="1.8"></label></div>
+<div class="row"><label>Aspiration<select id="n_asp"><option>Naturally aspirated</option><option>Turbocharged</option><option>Supercharged</option></select></label><label>Injectors (cc/min)<input id="n_cc" type="number" min="50" max="3000" value="440"></label></div>
+<div class="row"><label>Fuel<select id="n_fuel"><option value="g">Gasoline (14.7:1)</option><option value="e10">E10 (14.1:1)</option><option value="e85">E85 (9.8:1)</option></select></label><label>Redline (rpm)<input id="n_red" type="number" value="7200"></label></div>
+<label>Starting tune<select id="n_base"><option value="none">No tune yet (add one later)</option><option value="file">Import a base tune (.msq) now</option></select></label>
+<input id="n_file" type="file" accept=".msq,.xml" class="hide">
+<div id="n_err" class="err"></div><div id="n_plan" class="plan hide"></div>
+<div class="row"><button type="submit" id="n_go" class="p">Create project</button><button type="button" id="n_cancel">Close</button></div></form></dialog>
+<script>
+const $=id=>document.getElementById(id), cv=$('c'), ctx=cv.getContext('2d');
+const TH={night:{bg0:'#090C12',bg1:'#111723',bg2:'#1A2232',stroke:'#263148',text:'#F3F6FB',dim:'#98A4BA',faint:'#5F6B82',accent:'#4CC9F0',deep:'#3B82F6',ok:'#3DDC97',warn:'#FFB547',danger:'#FF5470',demo:'#FFD166'},
+          day:{bg0:'#EEF1F6',bg1:'#FFFFFF',bg2:'#E4E9F1',stroke:'#C5CEDD',text:'#0B1220',dim:'#44516A',faint:'#6B778C',accent:'#07709F',deep:'#2554C7',ok:'#0B7A50',warn:'#B45F00',danger:'#C4122F',demo:'#8A5A00'}};
+const VEH=[{n:'NB Miata',max:8000,red:7200},{n:'Project Truck',max:6500,red:5500},{n:'Track Car',max:9000,red:8200}];let veh=VEH[0],th=TH.night, view='dash', running=false, t0=0, S=zero(), hist={rpm:[],afr:[],map:[],clt:[],bat:[],tps:[]};
+function zero(){return{rpm:0,afr:null,tgt:14.7,map:null,clt:null,bat:null,tps:null,adv:null,pw:null}}
+/* ---------- simulated drive (60 s loop) ---------- */
+const K=[[0,900,36,0],[6,900,36,0],[8,3200,70,45],[11,4700,96,100],[16,4300,82,94],[20,2600,55,20],[26,2200,48,12],[34,2300,50,14],[40,2000,40,6],[46,1200,25,0],[50,900,36,0],[60,900,36,0]];
+function lerp(a,b,u){return a+(b-a)*u}
+function drive(t){t%=60;let i=0;while(i<K.length-2&&t>K[i+1][0])i++;const a=K[i],b=K[i+1],u=Math.min(1,Math.max(0,(t-a[0])/(b[0]-a[0]||1))),e=u*u*(3-2*u);
+  const rpm=lerp(a[1],b[1],e)*veh.red/7200*0.95+lerp(a[1],b[1],e)*0.05,map=lerp(a[2],b[2],e),tps=lerp(a[3],b[3],e);
+  const warm=Math.min(1,(performance.now()-t0)/1000/90), clt=40+warm*50;
+  const load=(map-30)/200, tgt=load>0.45?12.6:(load>0.15?14.0:14.7), noise=Math.sin(t*7.3)*0.18+Math.sin(t*2.1)*0.1;
+  const afr=tps>85?tgt+0.55+noise:(tps<1&&rpm>1500?18.5:tgt+noise);
+  return{rpm,map,tps,clt,afr,tgt,bat:rpm>400?13.8:12.4,adv:10+rpm/2600*14,pw:1.6+map/60+(tps>60?0.7:0)}}
+/* ---------- drawing ---------- */
+let W=0,H=0,dpr=1;
+function size(){dpr=devicePixelRatio||1;const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function txt(s,x,y,size,col,w='400',al='left'){ctx.font=`${w} ${size}px Inter,system-ui,sans-serif`;ctx.fillStyle=col;ctx.textAlign=al;ctx.textBaseline='alphabetic';ctx.fillText(s,x,y)}
+function spark(a,x,y,w,h,col){if(a.length<2)return;ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();a.forEach((v,i)=>{const px=x+i/(a.length-1)*w,py=y+h-(Math.min(1,Math.max(0,v)))*h;i?ctx.lineTo(px,py):ctx.moveTo(px,py)});ctx.stroke()}
+function pill(s,x,y,col,al='right'){ctx.font='700 10px Inter,sans-serif';const w=ctx.measureText(s).width+16,px=al==='right'?x-w:x;ctx.fillStyle=col+'2B';rr(px,y,w,18,9);ctx.fill();txt(s,px+8,y+13,10,col,'700')}
+function tile(x,y,w,h,label,val,unit,norm,col,badge,h2,sub){
+  ctx.fillStyle=th.bg1;rr(x,y,w,h,18);ctx.fill();ctx.strokeStyle=th.stroke;ctx.lineWidth=1;ctx.stroke();
+  txt(label,x+14,y+22,11,th.dim,'700');if(badge&&w>150)pill(badge,x+w-12,y+8,col);
+  const fs=Math.min(h*0.42,w*0.2,44);txt(val,x+14,y+h*0.62,fs,val==='—'?th.faint:th.text,'700');
+  const vw=(ctx.measureText(val).width);txt(unit,x+18+Math.max(vw,fs*1.6),y+h*0.62,12,th.dim);
+  if(sub)txt(sub,x+14,y+h-26,10.5,th.dim);
+  if(h2&&h2.length>1&&w>150)spark(h2,x+w*0.5,y+h*0.3,w*0.43,h*0.3,col);
+  ctx.fillStyle=th.bg2;rr(x+14,y+h-14,w-28,5,2.5);ctx.fill();ctx.fillStyle=col;rr(x+14,y+h-14,Math.max(5,(w-28)*Math.min(1,Math.max(0,norm||0))),5,2.5);ctx.fill()}
+function drawDash(){
+  const run=running,s=S,pad=14,hdr=44;
+  ctx.fillStyle=th.accent;rr(pad,14,5,18,2.5);ctx.fill();txt('WINDWARD',pad+14,30,14,th.text,'700');const ww=ctx.measureText('WINDWARD').width;txt(veh.n.toUpperCase(),pad+14+ww+6,30,14,th.dim);
+  pill(run?'DEMO · SIMULATED':'OFFLINE',W-pad,12,run?th.demo:th.faint);
+  const land=W>H*1.15, cw=Math.min(W-2*pad, land?1280:760), cx=(W-cw)/2;
+  let hero,afrR,grid;
+  if(land){const hw=cw*0.42;hero=[cx,hdr+8,hw-8,H-hdr-16];afrR=[cx+hw,hdr+8,cw-hw,Math.min(120,H*0.22)];grid=[cx+hw,hdr+8+afrR[3]+10,cw-hw,H-hdr-afrR[3]-26,3,2]}
+  else{const hh=Math.min(cw*0.9,H*0.42);hero=[cx,hdr+4,cw,hh];afrR=[cx,hdr+hh+12,cw,Math.min(96,H*0.13)];const gy=afrR[1]+afrR[3]+10;grid=[cx,gy,cw,Math.max(120,H-gy-8),2,3]}
+  /* gauge */
+  const [hx,hy,hw2,hh2]=hero;ctx.fillStyle=th.bg1;rr(hx,hy,hw2,hh2,24);ctx.fill();ctx.strokeStyle=th.stroke;ctx.stroke();
+  txt('ENGINE SPEED',hx+18,hy+28,11,th.dim,'700');
+  const gc=[hx+hw2/2,hy+hh2*0.54],R=Math.min(hw2,hh2)*0.40,a0=Math.PI*0.75,sw=Math.PI*1.5,max=veh.max,red=veh.red;
+  ctx.lineCap='round';ctx.lineWidth=R*0.13;ctx.strokeStyle=th.bg2;ctx.beginPath();ctx.arc(gc[0],gc[1],R,a0,a0+sw);ctx.stroke();
+  ctx.strokeStyle=th.danger+'88';ctx.beginPath();ctx.arc(gc[0],gc[1],R,a0+sw*red/max,a0+sw);ctx.stroke();
+  const f=Math.min(1,s.rpm/max);if(f>0.004){const g=ctx.createLinearGradient(gc[0]-R,gc[1],gc[0]+R,gc[1]);g.addColorStop(0,th.deep);g.addColorStop(1,th.accent);ctx.strokeStyle=s.rpm>=red?th.danger:g;ctx.beginPath();ctx.arc(gc[0],gc[1],R,a0,a0+sw*f);ctx.stroke();
+    const ta=a0+sw*f;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(gc[0]+R*Math.cos(ta),gc[1]+R*Math.sin(ta),R*0.045,0,7);ctx.fill()}
+  ctx.lineCap='butt';const nt=Math.round(max/1000);for(let i=0;i<=nt;i++){const a=a0+sw*i/nt,r1=R*1.14;txt(String(i),gc[0]+r1*Math.cos(a),gc[1]+r1*Math.sin(a)+4,Math.max(10,R*0.1),i*1000>=red?th.danger:th.dim,'500','center')}
+  txt(run?String(Math.round(s.rpm)):'—',gc[0],gc[1]+R*0.18,R*0.52,run?th.text:th.faint,'700','center');txt('RPM',gc[0],gc[1]+R*0.45,R*0.13,th.dim,'500','center');
+  if(run){const c=s.rpm>=red?th.danger:s.rpm>=red-500?th.warn:th.ok,l=s.rpm>=red?'REDLINE':s.rpm>=red-500?'SHIFT':'NORMAL';pill(l,gc[0]+34,gc[1]+R*0.62,c,'right');ctx.fillStyle=c;ctx.beginPath();ctx.arc(gc[0]-26,gc[1]+R*0.62+9,3.5,0,7);ctx.fill()}
+  /* AFR */
+  const [ax,ay,aw,ah]=afrR,dev=run&&s.afr!=null?s.afr-s.tgt:0,lean=dev>0.9,rich=dev<-0.9,decel=run&&s.afr>17;
+  const acol=!run?th.faint:decel?th.dim:(lean&&s.tps>60)?th.danger:(lean||rich)?th.warn:th.ok;
+  ctx.fillStyle=th.bg1;rr(ax,ay,aw,ah,20);ctx.fill();ctx.strokeStyle=acol;ctx.lineWidth=run?2:1;ctx.stroke();ctx.lineWidth=1;
+  txt('AIR / FUEL',ax+16,ay+24,11,th.dim,'700');pill(!run?'NO DATA':decel?'DECEL':lean?'LEAN':rich?'RICH':'ON TARGET',ax+aw-14,ay+10,acol);
+  txt(run?s.afr.toFixed(1):'—',ax+16,ay+ah*0.68,Math.min(ah*0.45,52),run?acol:th.faint,'700');txt('AFR',ax+24+ctx.measureText(run?s.afr.toFixed(1):'—').width,ay+ah*0.68,13,th.dim);
+  if(run){spark(hist.afr,ax+aw*0.42,ay+ah*0.22,aw*0.5,ah*0.35,acol);const bx=ax+16,bw=aw-32,by=ay+ah-26;ctx.fillStyle=th.bg2;rr(bx,by,bw,6,3);ctx.fill();const m=bx+bw/2,d=Math.max(-1,Math.min(1,dev/3))*bw/2;ctx.fillStyle=acol;rr(Math.min(m,m+d),by,Math.max(4,Math.abs(d)),6,3);ctx.fill();txt('RICH',bx,by+18,9.5,th.dim,'500');txt('TARGET '+s.tgt.toFixed(1),m,by+18,9.5,th.dim,'500','center');txt('LEAN',bx+bw,by+18,9.5,th.dim,'500','right')}
+  /* tiles */
+  const [gx,gy,gw,gh,cols,rows]=grid,gap=10,tw=(gw-gap*(cols-1))/cols,th2=(gh-gap*(rows-1))/rows;
+  const hot=run&&s.clt>=100,boost=run?(s.map-101.3)*0.145:0;
+  const T=[['MANIFOLD',run?s.map.toFixed(0):'—','kPa',(s.map||0)/250,th.accent,boost>0.5?`BOOST ${boost.toFixed(1)} psi`:null,hist.map],
+   ['COOLANT',run?s.clt.toFixed(0):'—','°C',((s.clt||0)-40)/80,hot?th.danger:th.ok,!run?'NO DATA':hot?'HOT':s.clt<70?'WARMING':null,hist.clt],
+   ['BATTERY',run?s.bat.toFixed(1):'—','V',((s.bat||0)-8)/8,run&&s.rpm>400&&s.bat<12?th.danger:th.ok,null,hist.bat],
+   ['THROTTLE',run?s.tps.toFixed(0):'—','%',(s.tps||0)/100,th.accent,null,hist.tps],
+   ['SPARK ADVANCE',run?s.adv.toFixed(1):'—','°',(s.adv||0)/40,th.accent,null,[]],
+   ['INJECTOR PW',run?s.pw.toFixed(2):'—','ms',(s.pw||0)/12,th.accent,null,[]]];
+  T.forEach((q,i)=>{const c=i%cols,r=Math.floor(i/cols);tile(gx+c*(tw+gap),gy+r*(th2+gap),tw,th2,q[0],q[1],q[2],q[3],q[4],q[5],q[6])})}
+/* ---------- tune tables (built-in sample, or YOUR imported .msq: parsed in this browser only, never uploaded) ---------- */
+const RB0=[700,900,1200,1400,1700,2000,2400,2800,3200,3600,4000,4500,5000,5600,6200,7000],LB0=[25,30,35,40,50,60,70,80,90,100,110,120,140,160,190,220];
+const base0=[];for(let r=0;r<16;r++)for(let c=0;c<16;c++)base0.push(Math.round((28+r*2.9+22*Math.exp(-Math.pow((c-9)/4.5,2))+(r%3)*0.4)*10)/10);
+const SAMPLE=[{name:'veTable1',title:'Fuel VE Table 1 (sample)',rows:16,cols:16,xb:RB0,yb:LB0,z:base0,digits:1,live:true}];let TABLES=SAMPLE,cur=TABLES[0],source='Built-in sample tune';const VT={};   // vehicle index -> {versions:[{label,source,time,tables,sig}], cur}: every vehicle keeps ALL its tunes, newest last
+let Z=cur.z.slice(),orig=cur.z.slice(),undo=[],sel=[5,5],grid={x:0,y:0,cw:1,ch:1};
+function useTable(t){cur=t;Z=t.z.slice();orig=t.z.slice();undo=[];sel=[Math.min(t.rows-1,Math.floor(t.rows/3)),Math.min(t.cols-1,Math.floor(t.cols/3))]}
+function heat(u){u=Math.max(0,Math.min(1,u));const st=[[28,54,112],[59,130,246],[61,220,151],[255,181,71]],x=u*3,i=Math.min(2,Math.floor(x)),f=x-i;return st[i].map((v,k)=>v+(st[i+1][k]-v)*f)}
+function lum(c){const l=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};return .2126*l(c[0])+.7152*l(c[1])+.0722*l(c[2])}
+function fmt(v){return v.toFixed(cur.digits)}
+function drawTune(){
+  const R=cur.rows,C=cur.cols,pad=12,top=44,axL=44,axB=24;grid={x:pad+axL,y:pad+top,cw:(W-2*pad-axL)/C,ch:(H-2*pad-top-axB)/R};
+  txt(cur.title,pad,pad+22,17,th.text,'700');let lo=Infinity,hi=-Infinity;for(const v of Z){if(v<lo)lo=v;if(v>hi)hi=v}const span=(hi-lo)||1;
+  const fs=Math.max(7,Math.min(15,grid.cw/(2.4+cur.digits*0.5),grid.ch/1.9));
+  for(let r=0;r<R;r++)for(let c=0;c<C;c++){const x=grid.x+c*grid.cw,y=grid.y+(R-1-r)*grid.ch,v=Z[r*C+c],col=heat((v-lo)/span),L=lum(col),ink=(L+.05)/.0555>(1.05)/(L+.05)?'#0A0E16':'#F6F9FD';
+    ctx.fillStyle=`rgb(${col.map(Math.round)})`;rr(x+1,y+1,grid.cw-2,grid.ch-2,3);ctx.fill();if(grid.cw>14)txt(fmt(v),x+grid.cw/2,y+grid.ch/2+fs*0.35,fs,ink,'500','center');
+    if(v!==orig[r*C+c]){ctx.strokeStyle=th.warn;ctx.lineWidth=2;rr(x+1,y+1,grid.cw-2,grid.ch-2,3);ctx.stroke();ctx.lineWidth=1}}
+  const lab=v=>Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10;
+  for(let c=0;c<C;c+=Math.ceil(34/grid.cw))txt(cur.xb?lab(cur.xb[c]):c+1,grid.x+(c+.5)*grid.cw,grid.y+R*grid.ch+16,10,th.dim,'400','center');
+  for(let r=0;r<R;r+=Math.ceil(18/grid.ch))txt(cur.yb?lab(cur.yb[r]):r+1,grid.x-8,grid.y+(R-1-r+.5)*grid.ch+4,10,th.dim,'400','right');
+  ctx.strokeStyle=th.text;ctx.lineWidth=2.5;rr(grid.x+sel[1]*grid.cw,grid.y+(R-1-sel[0])*grid.ch,grid.cw,grid.ch,4);ctx.stroke();ctx.lineWidth=1;
+  if(running&&cur.live&&cur.xb&&cur.yb){const fx=pos(cur.xb,S.rpm),fy=pos(cur.yb,S.map),px=grid.x+(fx+.5)*grid.cw,py=grid.y+(R-1-fy+.5)*grid.ch;ctx.lineWidth=5;ctx.strokeStyle=th.bg0;ctx.beginPath();ctx.arc(px,py,8,0,7);ctx.stroke();ctx.lineWidth=2.5;ctx.strokeStyle=th.accent;ctx.stroke();ctx.lineWidth=1}
+  const n=Z.filter((v,i)=>v!==orig[i]).length;
+  $('info').textContent=`${cur.xb?'X '+lab(cur.xb[sel[1]]):'col '+(sel[1]+1)} · ${cur.yb?'Y '+lab(cur.yb[sel[0]]):'row '+(sel[0]+1)} · ${fmt(Z[sel[0]*C+sel[1]])}   (${n1(n)} changed)`}
+function pos(b,v){const n=b.length;if(v<=b[0])return 0;if(v>=b[n-1])return n-1;let i=0;while(b[i+1]<v)i++;return i+(v-b[i])/(b[i+1]-b[i])}
+function n1(n){return n+(n===1?' cell':' cells')}
+function edit(f){const before=Z.slice(),r=sel[0],c=sel[1],q=Math.pow(10,cur.digits);Z=f(Z.slice(),r,c).map(v=>Math.round(v*q)/q);if(cur.clamp)Z=Z.map(v=>Math.max(0,Math.min(cur.clamp,v)));if(Z.some((v,i)=>v!==before[i]))undo.push(before)}
+$('p1').onclick=()=>edit((z,r,c)=>(z[r*cur.cols+c]*=1.01,z));$('m1').onclick=()=>edit((z,r,c)=>(z[r*cur.cols+c]*=0.99,z));
+$('sm').onclick=()=>edit((z,r,c)=>{const o=Z,R=cur.rows,C=cur.cols;let s=0,n=0;for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const y=r+a,x=c+b;if(y>=0&&y<R&&x>=0&&x<C){s+=o[y*C+x];n++}}z[r*C+c]=s/n;return z});
+$('un').onclick=()=>{if(undo.length)Z=undo.pop()};$('rs').onclick=()=>{Z=cur.z.slice();undo=[]};
+cv.addEventListener('pointerdown',e=>{if(view!=='tune')return;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,c=Math.floor((x-grid.x)/grid.cw),rw=cur.rows-1-Math.floor((y-grid.y)/grid.ch);if(c>=0&&c<cur.cols&&rw>=0&&rw<cur.rows)sel=[rw,c]});
+addEventListener('keydown',e=>{if(view!=='tune'||e.target.tagName==='SELECT')return;const k={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[1,0],ArrowDown:[-1,0]}[e.key];if(k){sel=[Math.max(0,Math.min(cur.rows-1,sel[0]+k[0])),Math.max(0,Math.min(cur.cols-1,sel[1]+k[1]))];e.preventDefault()}if(e.key==='+')$('p1').click();if(e.key==='-')$('m1').click()});
+/* ---------- import a TunerStudio .msq (read locally with FileReader; nothing leaves the page) ---------- */
+function parseMsq(text,fname){
+  const doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))throw new Error('Not a valid .msq file.');
+  const vi=doc.getElementsByTagName('versionInfo')[0],sig=vi?vi.getAttribute('signature'):'',arr={},set={};
+  for(const e of doc.getElementsByTagName('constant')){const n=e.getAttribute('name'),r=+e.getAttribute('rows'),c=+e.getAttribute('cols');if(n&&!e.getAttribute('rows')){set[n]=e.textContent.trim().replace(/^"|"$/g,'')}if(!n||!r||!c)continue;
+    const v=e.textContent.trim().split(/\s+/).map(Number);if(v.length!==r*c||v.some(Number.isNaN))continue;arr[n]={rows:r,cols:c,z:v,digits:+e.getAttribute('digits')||0}}
+  const bins=n=>arr[n]&&arr[n].cols===1?arr[n].z:null,out=[];
+  for(const [n,a] of Object.entries(arr)){if(a.rows<3||a.cols<3)continue;
+    let m,xb=null,yb=null,title=n,live=false,clamp=0;
+    if(m=n.match(/^veTable(\d)$/)){xb=bins('frpm_table'+m[1]);yb=bins('fmap_table'+m[1]);title='Fuel VE Table '+m[1];live=m[1]==='1';clamp=400}
+    else if(m=n.match(/^afrTable(\d)$/)){xb=bins('arpm_table'+m[1]);yb=bins('amap_table'+m[1]);title='AFR Table '+m[1];live=m[1]==='1'}
+    else if(m=n.match(/^advanceTable(\d)$/)){xb=bins('srpm_table'+m[1]);yb=bins('smap_table'+m[1]);title='Spark Table '+m[1]}
+    if(xb&&xb.length!==a.cols)xb=null;if(yb&&yb.length!==a.rows)yb=null;
+    out.push({name:n,title,rows:a.rows,cols:a.cols,xb,yb,z:a.z,digits:a.digits,live,clamp})}
+  const rank=t=>/^veTable/.test(t.name)?0:/^afrTable/.test(t.name)?1:/^advanceTable/.test(t.name)?2:t.xb&&t.yb?3:4;
+  out.sort((p,q)=>rank(p)-rank(q)||p.name.localeCompare(q.name,undefined,{numeric:true}));
+  if(!out.length)throw new Error('No tables found in that file.');
+  return{tables:out,sig,fname,set}}
+function addVersion(vi,label,source,tables,sig,set){const v=VT[vi]||(VT[vi]={versions:[],cur:-1});v.versions.push({label,source,time:new Date(),tables,sig,set:set||{}});v.cur=v.versions.length-1}
+$('imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{const buf=await f.arrayBuffer(),txt_=new TextDecoder('iso-8859-1').decode(buf),r=parseMsq(txt_,f.name);
+    addVersion($('veh').value,r.fname,'Imported',r.tables,r.sig,r.set);showVehicleTune();     // becomes THIS vehicle's current tune; older ones stay in its history
+    setView('tune');$('impmsg').textContent=`${veh.n}: tune updated from ${r.fname}. Earlier tunes are kept in the version list.`}
+  catch(err){$('impmsg').textContent='Could not import: '+err.message}
+  e.target.value=''};
+const hm=d=>d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+function fillVersions(){const v=VT[$('veh').value],sl=$('ver');sl.innerHTML='';if(!v){sl.classList.add('hide');$('sv').classList.add('hide');$('cmp').classList.add('hide');return}
+  v.versions.map((x,i)=>[x,i]).reverse().forEach(([x,i])=>{const o=document.createElement('option');o.value=i;o.textContent=`${hm(x.time)} · ${x.source} · ${x.label}${i===v.cur?'  (current)':''}`;sl.appendChild(o)});
+  sl.value=v.cur;[sl,$('sv'),$('cmp')].forEach(x=>x.classList.remove('hide'))}
+$('ver').onchange=e=>{const v=VT[$('veh').value],dirty=Z.some((x,i)=>x!==orig[i]);v.cur=+e.target.value;showVehicleTune();$('impmsg').textContent=`${veh.n}: now using "${v.versions[v.cur].label}"`+(dirty?' (unsaved edits to the previous view were discarded; use "Save as new version" first next time).':'.')};
+$('sv').onclick=()=>{const v=VT[$('veh').value];if(!v)return;const base=v.versions[v.cur],idx=TABLES.indexOf(cur);
+  const tables=base.tables.map((t,i)=>i===idx?{...t,z:Z.slice()}:t);addVersion($('veh').value,'Edited '+cur.title,'Edited',tables,base.sig,base.set);
+  const keep=idx;showVehicleTune();$('tbl').value=keep;useTable(TABLES[keep]);$('impmsg').textContent=`${veh.n}: saved your edits as a new version. The previous tune is still in the list.`};
+$('cmp').onclick=()=>{const v=VT[$('veh').value];if(!v)return;const a=v.versions[v.cur];const others=v.versions.filter((_,i)=>i!==v.cur);if(!others.length){$('impmsg').textContent='Only one version so far, nothing to compare with.';return}
+  const b=others[others.length-1];let tbl=0,cells=0,biggest=null;
+  for(const t of a.tables){const u=b.tables.find(x=>x.name===t.name);if(!u||u.z.length!==t.z.length)continue;let n=0;t.z.forEach((x,i)=>{const d=Math.abs(x-u.z[i]);if(d>1e-9){n++;if(!biggest||d>biggest.d)biggest={d,name:t.title}}});if(n){tbl++;cells+=n}}
+  $('impmsg').textContent=cells?`Current vs "${b.label}" (${hm(b.time)}): ${n1(cells)} changed across ${tbl} ${tbl===1?'table':'tables'}; largest change ${biggest.d.toFixed(2)} in ${biggest.name}.`:`Current is identical to "${b.label}" (${hm(b.time)}).`};
+function showVehicleTune(){
+  const v=VT[$('veh').value];TABLES=v?v.versions[v.cur].tables:SAMPLE;
+  const sel_=$('tbl');sel_.innerHTML='';TABLES.forEach((t,i)=>{const o=document.createElement('option');o.value=i;o.textContent=t.title+(t.xb&&t.yb?'':' ('+t.name+')');sel_.appendChild(o)});
+  sel_.classList.toggle('hide',!v);fillVersions();useTable(TABLES[0]);if(!v)$('impmsg').textContent=veh.n+': no tune imported yet (showing a sample table).'}
+$('tbl').onchange=e=>useTable(TABLES[+e.target.value]);
+
+/* ---------- New project wizard ---------- */
+const CYL=$('n_cyl');for(let i=1;i<=12;i++){const o=document.createElement('option');o.value=i;o.textContent=i;if(i===4)o.selected=true;CYL.appendChild(o)}
+const FUEL={g:{afr:14.7,rho:0.74,name:'Gasoline'},e10:{afr:14.1,rho:0.745,name:'E10'},e85:{afr:9.8,rho:0.785,name:'E85'}};
+function reqFuelMs(l,cyl,cc,f){const F=FUEL[f];return Math.round((1.184e-3*(l*1000/cyl)/F.afr)/(cc*F.rho/60000)*1000)/1000}   // one cylinder's full air charge at 100% VE, sea level, 25 C
+function planFor(set,spec){const ch=[];const opt=(n,w,why)=>{if(!(n in set))return;if(set[n]!==w)ch.push({n,b:set[n],a:w,why})};const num=(n,w,why)=>{if(!(n in set))return;if(Math.abs(parseFloat(set[n])-w)>1e-6)ch.push({n,b:set[n],a:String(w),why})};
+  opt('nCylinders',String(spec.cyl),'cylinders');opt('nInjectors',String(spec.cyl),'one injector per cylinder');opt('twoStroke','Four-stroke','four-stroke');num('stoich',FUEL[spec.fuel].afr,'stoich AFR for '+FUEL[spec.fuel].name);
+  const rf=reqFuelMs(spec.l,spec.cyl,spec.cc,spec.fuel);if(rf>0&&rf<=65.5)num('reqFuel',rf,`${spec.l} L, ${spec.cyl} cyl, ${spec.cc} cc/min`);return ch}
+let pending=null;
+$('bNew').onclick=()=>{$('n_err').textContent='';$('n_plan').classList.add('hide');$('n_go').textContent='Create project';pending=null;$('np').showModal()};
+$('n_cancel').onclick=()=>$('np').close();
+$('n_base').onchange=e=>$('n_file').classList.toggle('hide',e.target.value!=='file');
+$('npf').addEventListener('submit',async ev=>{ev.preventDefault();const g=i=>$(i).value;
+  if(pending){const p=pending;pending=null;if(ev.submitter&&ev.submitter.dataset.apply){const base=VT[p.vi].versions[VT[p.vi].cur],set={...base.set};p.plan.forEach(c=>set[c.n]=c.a);addVersion(p.vi,'Starter from car options','Starter',base.tables,base.sig,set);showVehicleTune();
+      $('impmsg').textContent=`${p.name}: starting tune created (${p.plan.length} settings changed). Everything else is as the base tune had it. Verify before starting an engine.`}
+    $('np').close();return}
+  const spec={cyl:+g('n_cyl'),l:+g('n_l'),cc:+g('n_cc'),fuel:g('n_fuel')},name=g('n_name').trim(),red=+g('n_red');
+  if(!name){$('n_err').textContent='Give the project a name.';return}if(!(spec.l>=0.1&&spec.l<=12)||!(spec.cc>=50&&spec.cc<=3000)){$('n_err').textContent='Check engine size (0.1 to 12 L) and injector size (50 to 3000 cc/min).';return}
+  if(!(red>=1000&&red<20000)){$('n_err').textContent='Redline looks wrong.';return}
+  let parsed=null;if(g('n_base')==='file'){const f=$('n_file').files[0];if(!f){$('n_err').textContent='Choose the base .msq file, or pick "No tune yet".';return}
+    try{parsed=parseMsq(new TextDecoder('iso-8859-1').decode(await f.arrayBuffer()),f.name)}catch(err){$('n_err').textContent='Could not read that file: '+err.message;return}}
+  VEH.push({n:name,max:Math.ceil(red/1000+1)*1000,red});const vi=VEH.length-1,o=document.createElement('option');o.value=vi;o.textContent=name;$('veh').appendChild(o);$('veh').value=vi;veh=VEH[vi];
+  if(running)$('bDemo').click();
+  if(!parsed){showVehicleTune();$('impmsg').textContent=`${name}: created. Required fuel for these options would be about ${reqFuelMs(spec.l,spec.cyl,spec.cc,spec.fuel)} ms. Add a base tune to build on.`;$('np').close();return}
+  addVersion(vi,parsed.fname,'Imported',parsed.tables,parsed.sig,parsed.set);showVehicleTune();
+  const plan=planFor(parsed.set,spec),box=$('n_plan');
+  if(!plan.length){$('impmsg').textContent=`${name}: base tune already matches your answers.`;$('np').close();return}
+  box.textContent='The base tune would change:\n'+plan.map(c=>`${c.n}: ${c.b} → ${c.a}  (${c.why})`).join('\n')+'\n\nEverything else, including all tables, stays as the base tune has it. Verify the whole tune before starting an engine.';box.classList.remove('hide');
+  pending={vi,plan,name};const go=$('n_go');go.textContent='Apply as new version';go.dataset.apply='1';$('n_cancel').textContent='Skip'});
+
+/* ---------- wiring ---------- */
+function setView(v){view=v;$('tDash').classList.toggle('on',v==='dash');$('tTune').classList.toggle('on',v==='tune');$('bar').classList.toggle('hide',v!=='tune');size()}
+$('veh').onchange=e=>{veh=VEH[+e.target.value];if(running)$('bDemo').click();showVehicleTune()};
+$('tDash').onclick=()=>setView('dash');$('tTune').onclick=()=>setView('tune');
+$('bDemo').onclick=()=>{running=!running;$('bDemo').textContent=running?'Stop':'Start demo';$('bDemo').className=running?'':'p';if(running){t0=performance.now();hist={rpm:[],afr:[],map:[],clt:[],bat:[],tps:[]}}else S=zero()};
+$('bTheme').onclick=()=>{const d=document.body.classList.toggle('day');th=d?TH.day:TH.night;$('bTheme').textContent=d?'Night':'Daylight'};
+addEventListener('resize',size);let last=0;
+function frame(ts){requestAnimationFrame(frame);if(ts-last<100)return;last=ts;   // ~10 Hz like the app
+  if(running){S=drive((performance.now()-t0)/1000);const push=(k,v,n)=>{const a=hist[k];a.push(v);if(a.length>90)a.shift()};push('afr',(S.afr-10)/10);push('map',S.map/250);push('clt',(S.clt-40)/80);push('bat',(S.bat-8)/8);push('tps',S.tps/100)}
+  ctx.fillStyle=th.bg0;ctx.fillRect(0,0,W,H);view==='dash'?drawDash():drawTune()}
+document.fonts.ready.then(()=>{size();requestAnimationFrame(frame)});size();
+</script>
+</body>
+</html>

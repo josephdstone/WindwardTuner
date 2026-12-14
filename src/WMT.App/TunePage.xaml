@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="WMT.App.TunePage" BackgroundColor="{StaticResource Bg0}" ios:Page.UseSafeArea="True">
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Padding="12,8">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <Picker x:Name="TablePicker" Title="Table" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" SelectedIndexChanged="OnTable" />
+      <Label x:Name="Status" Grid.Column="1" Style="{StaticResource Caption}" VerticalOptions="Center" />
+    </Grid>
+    <GraphicsView x:Name="Canvas" Grid.Row="1" StartInteraction="OnTouch" DragInteraction="OnTouch" />
+    <Label x:Name="Info" Grid.Row="2" Style="{StaticResource Caption}" Margin="0,6" />
+    <FlexLayout Grid.Row="3" Wrap="Wrap" JustifyContent="Center" AlignItems="Center">
+      <Button Text="−1%" Style="{StaticResource SecondaryButton}" Margin="4" MinimumWidthRequest="72" Clicked="OnMinus" />
+      <Button Text="+1%" Style="{StaticResource SecondaryButton}" Margin="4" MinimumWidthRequest="72" Clicked="OnPlus" />
+      <Button Text="Smooth" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnSmooth" />
+      <Button Text="Undo" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnUndo" />
+      <Button Text="Analyse log" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnAnalyse" />
+      <Button Text="Apply" x:Name="ApplyBtn" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnApply" IsEnabled="False" />
+      <Button Text="Save copy" Style="{StaticResource PrimaryButton}" Margin="4" Clicked="OnSave" />
+    </FlexLayout>
+  </Grid>
+</ContentPage>

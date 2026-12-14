@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="WMT.App.CurvePage" BackgroundColor="{StaticResource Bg0}" ios:Page.UseSafeArea="True">
+  <Grid RowDefinitions="*,Auto" Padding="12,8">
+    <GraphicsView x:Name="Canvas" StartInteraction="OnTouch" DragInteraction="OnDrag" />
+    <FlexLayout Grid.Row="1" Wrap="Wrap" JustifyContent="Center" AlignItems="Center">
+      <Button Text="Value…" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnValue" />
+      <Button Text="X…" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnX" />
+      <Button Text="Undo" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnUndo" />
+      <Button Text="Reset" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnReset" />
+      <Button Text="Cancel" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnCancel" />
+      <Button Text="Apply" Style="{StaticResource PrimaryButton}" Margin="4" Clicked="OnApply" />
+    </FlexLayout>
+  </Grid>
+</ContentPage>

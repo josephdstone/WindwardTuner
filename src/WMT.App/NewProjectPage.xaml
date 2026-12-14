@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="WMT.App.NewProjectPage" BackgroundColor="{StaticResource Bg0}" ios:Page.UseSafeArea="True">
+  <ScrollView>
+    <VerticalStackLayout Padding="20" Spacing="18" MaximumWidthRequest="640">
+      <Label Text="New project" Style="{StaticResource Heading}" FontSize="28" />
+      <Label Style="{StaticResource Caption}" Text="Tell us about the car. These answers fill in the basics of a starting tune; they never change the car by themselves." />
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="The car" Style="{StaticResource Heading}" />
+          <Entry x:Name="NameEntry" Placeholder="Project name, e.g. NB Miata" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" />
+          <Grid ColumnDefinitions="*,*,90" ColumnSpacing="8">
+            <Entry x:Name="MakeEntry" Placeholder="Make" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" />
+            <Entry x:Name="ModelEntry" Grid.Column="1" Placeholder="Model" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" />
+            <Entry x:Name="YearEntry" Grid.Column="2" Placeholder="Year" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" />
+          </Grid>
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="Engine" Style="{StaticResource Heading}" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Picker x:Name="CylPicker" Title="Cylinders" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" />
+            <Entry x:Name="SizeEntry" Grid.Column="1" Placeholder="Size in liters, e.g. 1.8" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" />
+          </Grid>
+          <Picker x:Name="AspPicker" Title="Aspiration" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" />
+          <HorizontalStackLayout Spacing="12"><Switch x:Name="OddFireSwitch" /><Label Text="Odd-fire engine" Style="{StaticResource Caption}" VerticalOptions="Center" FontSize="15" /></HorizontalStackLayout>
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto">
+            <Label Text="Idle RPM" Style="{StaticResource Caption}" />
+            <Label Text="Redline RPM" Style="{StaticResource Caption}" Grid.Column="1" />
+            <Label Text="Gauge max RPM" Style="{StaticResource Caption}" Grid.Column="2" />
+            <Entry x:Name="IdleEntry" Grid.Row="1" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" Text="850" />
+            <Entry x:Name="RedlineEntry" Grid.Row="1" Grid.Column="1" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" Text="7200" />
+            <Entry x:Name="RpmMaxEntry" Grid.Row="1" Grid.Column="2" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" Text="8000" />
+          </Grid>
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="Fuel system" Style="{StaticResource Heading}" />
+          <Entry x:Name="InjEntry" Placeholder="Injector size, cc/min (gasoline rating)" Keyboard="Numeric" TextColor="{StaticResource TextPrimary}" PlaceholderColor="{StaticResource TextDim}" />
+          <Picker x:Name="FuelPicker" Title="Fuel" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" />
+          <Picker x:Name="O2Picker" Title="Oxygen sensor" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" />
+          <HorizontalStackLayout Spacing="12"><Switch x:Name="CelsiusSwitch" IsToggled="True" /><Label Text="Temperatures in °C" Style="{StaticResource Caption}" VerticalOptions="Center" FontSize="15" /></HorizontalStackLayout>
+        </VerticalStackLayout>
+      </Border>
+
+      <Border BackgroundColor="{StaticResource Bg1}" Stroke="{StaticResource Stroke}" StrokeShape="RoundRectangle 20" Padding="18">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="Starting tune" Style="{StaticResource Heading}" />
+          <Label Style="{StaticResource Caption}" Text="A new project needs a base tune to build on. The app fills in your answers above and leaves every other setting and table as the base has it." />
+          <Picker x:Name="BasePicker" Title="Start from" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" SelectedIndexChanged="OnBaseChanged" />
+          <Picker x:Name="CopyPicker" Title="Which project?" IsVisible="False" TextColor="{StaticResource TextPrimary}" TitleColor="{StaticResource TextDim}" />
+          <VerticalStackLayout x:Name="FilesBox" IsVisible="False" Spacing="8">
+            <Button Text="Choose INI file" Style="{StaticResource SecondaryButton}" Clicked="OnPickIni" />
+            <Label x:Name="IniName" Style="{StaticResource Caption}" />
+            <Button Text="Choose tune file (.msq)" Style="{StaticResource SecondaryButton}" Clicked="OnPickMsq" />
+            <Label x:Name="MsqName" Style="{StaticResource Caption}" />
+          </VerticalStackLayout>
+        </VerticalStackLayout>
+      </Border>
+
+      <Label x:Name="Problem" Style="{StaticResource Caption}" TextColor="{StaticResource Danger}" />
+      <HorizontalStackLayout Spacing="10">
+        <Button Text="Create project" Style="{StaticResource PrimaryButton}" Clicked="OnCreate" />
+        <Button Text="Cancel" Style="{StaticResource SecondaryButton}" Clicked="OnCancel" />
+      </HorizontalStackLayout>
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

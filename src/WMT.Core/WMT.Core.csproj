@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Pure C#: no MAUI or platform references, so it builds and is unit-tested on any OS. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12</LangVersion>
+    <RootNamespace>WMT.Core</RootNamespace>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

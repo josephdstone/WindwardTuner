@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NOT BUILT IN THE AUTHORING SANDBOX (no MAUI workload there); the CI workflow builds it. iOS/MacCatalyst need a Mac; Windows target needs Windows. -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net8.0-ios;net8.0-maccatalyst</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net8.0-windows10.0.19041.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationTitle>Windward Tuner</ApplicationTitle>
+    <ApplicationId>com.windwardmotorsports.tuner</ApplicationId>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android'))">24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">10.0.17763.0</SupportedOSPlatformVersion>
+    <WindowsPackageType Condition="$(TargetFramework.Contains('-windows'))">None</WindowsPackageType>
+  </PropertyGroup>
+
+  <!-- Older-device friendliness: no ICU (smaller/faster start), trimmed, ahead-of-time compiled on Android release builds. -->
+  <PropertyGroup>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <!-- Release is plain and sideloadable by default (an .apk). Trimming and AOT are faster on old phones but riskier to ship untested:
+       turn them on with -p:WmtOptimize=true once a plain build has talked to the car. Use -p:AndroidPackageFormat=aab for Google Play. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidPackageFormat Condition="$(TargetFramework.Contains('-android'))">apk</AndroidPackageFormat>
+    <AndroidSupportedAbis Condition="$(TargetFramework.Contains('-android'))">arm64-v8a;armeabi-v7a</AndroidSupportedAbis>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(WmtOptimize)' == 'true'">
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <RunAOTCompilation Condition="$(TargetFramework.Contains('-android'))">true</RunAOTCompilation>
+    <AndroidEnableProfiledAot Condition="$(TargetFramework.Contains('-android'))">true</AndroidEnableProfiledAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiFont Include="Resources\Fonts\*.otf" />
+    <PackageReference Include="Plugin.BLE" Version="3.1.0" />
+    <ProjectReference Include="..\WMT.Core\WMT.Core.csproj" />
+    <ProjectReference Include="..\WMT.Ui\WMT.Ui.csproj" />
+  </ItemGroup>
+  <!-- USB-serial / Bluetooth-COM transport, desktop targets only -->
+  <ItemGroup Condition="$(TargetFramework.Contains('-windows')) Or $(TargetFramework.Contains('-maccatalyst'))">
+    <ProjectReference Include="..\WMT.Transports.Serial\WMT.Transports.Serial.csproj" />
+  </ItemGroup>
+</Project>

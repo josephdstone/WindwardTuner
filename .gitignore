@@ -1,0 +1,11 @@
+bin/
+obj/
+
+# private or generated: never commit the user's own tune/INI/logs or local renders
+*.msq
+*.ini
+*.msl
+*.csv
+preview/
+.vs/
+*.user

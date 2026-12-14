@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>UIDeviceFamily</key><array><integer>2</integer></array>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Connects to your Bluetooth ECU adapter to read live engine data.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Connects to your Wi-Fi ECU adapter to read live engine data.</string>
+</dict></plist>

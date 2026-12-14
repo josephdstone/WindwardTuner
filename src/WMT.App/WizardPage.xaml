@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="WMT.App.WizardPage" BackgroundColor="{StaticResource Bg0}" ios:Page.UseSafeArea="True">
+  <Grid RowDefinitions="Auto,*,Auto" Padding="12,8" RowSpacing="8">
+    <Label x:Name="Head" Style="{StaticResource Heading}" Text="Wizards" />
+    <ScrollView Grid.Row="1"><VerticalStackLayout x:Name="Body" Spacing="8" /></ScrollView>
+    <FlexLayout Grid.Row="2" Wrap="Wrap" JustifyContent="Center" AlignItems="Center">
+      <Button x:Name="BackBtn" Text="Close" Style="{StaticResource SecondaryButton}" Margin="4" Clicked="OnBack" />
+      <Button x:Name="GoBtn" Text="Preview" Style="{StaticResource PrimaryButton}" Margin="4" Clicked="OnGo" IsVisible="False" />
+    </FlexLayout>
+  </Grid>
+</ContentPage>

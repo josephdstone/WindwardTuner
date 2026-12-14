@@ -63,7 +63,7 @@ page = 2
    tempUnits = bits, U08, 0, [0:0], ""Coolant/MAT Tables in °C"", ""Coolant/MAT Tables in °F""
    wue = array, S16, 2, [4], ""%"", 0.1, 0, 0, 400, 1
 ";
-    static readonly string Ini = EngineTests.MiniIni.Replace("[Constants]\n   endianness          = big", Consts);
+    static readonly string Ini = EngineTests.MiniIni.Replace("\r\n", "\n").Replace("[Constants]\n   endianness          = big", Consts.Replace("\r\n", "\n"));   // same result whatever line endings the source file was checked out with
 
     static string IniPath(string d) { var p = Path.Combine(d, "t.ini"); File.WriteAllText(p, Ini, System.Text.Encoding.Latin1); return p; }
 

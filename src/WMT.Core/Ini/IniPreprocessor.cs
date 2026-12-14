@@ -19,8 +19,9 @@ public static class IniPreprocessor
         var stack = new Stack<Frame>();
         bool active = true;
 
-        foreach (var raw in lines)
+        foreach (var line in lines)
         {
+            var raw = line.TrimEnd('\r', '\n');      // INIs and source files may use Windows line endings; a stray CR must never break a directive or a value
             var t = raw.TrimStart();
             if (!t.StartsWith('#')) { if (active) yield return raw; continue; }
 

@@ -35,8 +35,8 @@ jobs:
         with: { name: wmt-android-apk, path: "src/WMT.App/bin/Release/net8.0-android/publish/*-Signed.apk" }
 
   ios-compile:
-    # Compile check only (simulator build, no signing). Catches C#/XAML errors in the iOS target; it does not produce an installable iPhone app.
-    runs-on: macos-14
+    # Compile check only (simulator build, no signing; if it complains about the Xcode version, that is the next thing to fix). Catches C#/XAML errors in the iOS target; it does not produce an installable iPhone app.
+    runs-on: macos-latest
     needs: core
     steps:
       - uses: actions/checkout@v4

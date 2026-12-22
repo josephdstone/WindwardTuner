@@ -233,8 +233,13 @@ public class GrokClientAndWorkshopTests
             Assert.Equal("live-key", store.Load().ApiKey);
 
             client.Reply = """{"summary":"live review","warnings":[],"adjustments":[]}""";
-            await WaitUntil(() => LogHasRows(rt.LastLogPath), TimeSpan.FromSeconds(6));
+            // Live ping already ran while ECU Demo was streaming. Collect enough rows, then stop so Windows can close the .msl.
+            await WaitUntil(() => LogHasRows(rt.LastLogPath), TimeSpan.FromSeconds(12));
             Assert.True(rt.DemoRunning);
+            await rt.StopAsync();
+            await run;
+            Assert.False(rt.DemoRunning);
+            await WaitUntil(() => LogHasRows(rt.LastLogPath), TimeSpan.FromSeconds(8));
             // Short demo logs are still cold and in warmup; loosen those gates so Evaluate has proposals to review.
             rt.AnalyseLogs([rt.LastLogPath!], new VeTuneOptions { MinCoolantC = 0, MinOccupancySeconds = 0.05, MinWeight = 0.5, EnrichmentActive = 1000 });
             Assert.NotNull(rt.Analysis);
@@ -258,9 +263,6 @@ public class GrokClientAndWorkshopTests
 
             rt.SaveGrokSettings(rt.GrokSettingsFromForm("live-key", "grok-4.3", null, "15", demoMode: true));
             Assert.True(store.Load().DemoMode);
-
-            await rt.StopAsync();
-            await run;
             Assert.False(rt.Running);
             Assert.False(rt.DemoRunning);
         }

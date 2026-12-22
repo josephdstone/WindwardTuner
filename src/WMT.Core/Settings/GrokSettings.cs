@@ -67,9 +67,9 @@ public sealed class GrokSettingsStore
 
     public static string StatusText(GrokSettings settings)
     {
-        if (settings.DemoMode) return "Demo / mock evaluation is on. No network call is made. Click Test to confirm, or turn Demo off to use the live API.";
+        if (settings.DemoMode) return "GROK MOCK ON. No network call is made. Turn mock OFF to ping live xAI. ECU Demo telemetry is separate.";
         var key = ResolveApiKey(settings);
-        if (key.Length == 0) return "No API key. Paste one here or set XAI_API_KEY, or turn Demo mode on.";
+        if (key.Length == 0) return "GROK MOCK OFF. No API key. Paste one here or set XAI_API_KEY, or turn mock ON.";
         var src = !string.IsNullOrWhiteSpace(settings.ApiKey) ? "saved locally" : "XAI_API_KEY";
         var retired = IsRetiredModel(settings.Model) ? $" Model {settings.Model} is retired; set Model id to {DefaultModel}." : "";
         return $"Key present ({src}). Model {settings.Model}. Endpoint {settings.Endpoint}.{retired} Click Test to ping xAI.";

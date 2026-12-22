@@ -72,6 +72,8 @@ public partial class MainView : UserControl
         else _status.Text = _rt.LastMessage ?? "";
         if (_rt.Page == AppPage.Setup) PaintGrokStatus();
         BtnConnect.Content = _rt.Running ? "Stop" : "Connect";
+        BtnDemo.Content = _rt.DemoRunning ? "Stop demo" : "Demo";
+        if (_setupDemoBtn != null) _setupDemoBtn.Content = _rt.DemoRunning ? "Stop demo" : "Start demo";
         if (_grokBtn != null)
         {
             _grokBtn.IsEnabled = !_rt.GrokBusy;
@@ -191,6 +193,11 @@ public partial class MainView : UserControl
     {
         await SafeAsync(async () =>
         {
+            if (_rt.DemoRunning)
+            {
+                await _rt.StopAsync();
+                return;
+            }
             if (_rt.Running) return;
             Show(AppPage.Drive);
             await _rt.StartAsync("demo");
@@ -403,9 +410,10 @@ public partial class MainView : UserControl
 
     TextBox? _target, _name, _rpm, _red, _shift, _map, _grokKey, _grokModel, _grokEndpoint, _grokCap;
     ComboBox? _theme;
-    CheckBox? _grokDemo;
-    TextBlock? _grokStatus;
-    Button? _grokBtn, _testGrokBtn;
+    ToggleSwitch? _grokDemo;
+    TextBlock? _grokStatus, _grokMode;
+    Button? _grokBtn, _testGrokBtn, _setupDemoBtn;
+    bool _syncingSetup;
 
     void BuildSetup()
     {
@@ -433,28 +441,44 @@ public partial class MainView : UserControl
             HideBanner();
         });
         _setupBody.Children.Add(save);
-        var demo = new Button { Content = "Start demo", MinHeight = 48 };
-        demo.Click += OnDemo; _setupBody.Children.Add(demo);
+        _setupDemoBtn = new Button { Content = "Start demo", MinHeight = 48 };
+        _setupDemoBtn.Click += OnDemo; _setupBody.Children.Add(_setupDemoBtn);
         _setupBody.Children.Add(new TextBlock { Text = "Status appears on Auto Tuner after a run.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
         _setupBody.Children.Add(new TextBlock { Text = "Read-only: this app never sends write or burn commands. USB serial: /dev/ttyUSB* or /dev/ttyACM* or com:COM3@115200.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
         var logger = new Button { Content = "Open tooth / composite logger", MinHeight = 48 };
         logger.Click += (_, _) => Safe(() => Show(AppPage.Logger)); _setupBody.Children.Add(logger);
 
         _setupBody.Children.Add(new TextBlock { Text = "AI / Grok settings", FontSize = 18, FontWeight = FontWeight.Bold, Foreground = Brushes.White, Margin = new(0, 12, 0, 0) });
-        _setupBody.Children.Add(new TextBlock { Text = "The API key is saved only on this computer. It is never written into source or a tune file. Demo mode runs a local mock review with no network.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
+        _setupBody.Children.Add(new TextBlock { Text = "The API key is saved only on this computer. It is never written into source or a tune file. Grok mock is independent of ECU Demo telemetry: you can run simulated gauges and still ping live xAI.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
         _grokKey = Field("xAI API key"); _grokKey.PasswordChar = '•';
         _grokModel = Field("Model id (default grok-4.3)");
         _grokEndpoint = Field("Chat completions endpoint");
         _grokCap = Field("Per-pass clamp percent (default 15)");
-        _grokDemo = new CheckBox { Content = "Demo / mock evaluation (no API key needed)", MinHeight = 48, Foreground = Brushes.White };
+        _grokDemo = new ToggleSwitch
+        {
+            OnContent = "ON",
+            OffContent = "OFF",
+            MinHeight = 48,
+            Foreground = Brushes.White
+        };
+        _setupBody.Children.Add(new TextBlock { Text = "Grok mock evaluation", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, Margin = new(0, 8, 0, 0) });
         _setupBody.Children.Add(_grokDemo);
+        _grokMode = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 32 };
+        _setupBody.Children.Add(_grokMode);
+        _grokDemo.IsCheckedChanged += (_, _) => Safe(() =>
+        {
+            if (_syncingSetup) return;
+            ApplyGrokFormFromUi();
+            PaintGrokMode();
+            PaintGrokStatus(GrokSettingsStore.StatusText(_rt.GrokSettings), error: false);
+        });
         var saveGrok = new Button { Content = "Save Grok settings", MinHeight = 48 };
         saveGrok.Click += (_, _) => Safe(() =>
         {
             _rt.SaveGrokSettings(ReadGrokForm());
             _grokKey!.Text = "";
             RefreshSetup();
-            PaintGrokStatus("Saved. Click Test Grok settings to ping xAI or confirm demo mode.", error: false);
+            PaintGrokStatus("Saved. Click Test Grok settings to ping xAI or confirm mock mode.", error: false);
             HideBanner();
         });
         _setupBody.Children.Add(saveGrok);
@@ -466,15 +490,31 @@ public partial class MainView : UserControl
                 PaintGrokStatus("Testing Grok…", error: false, busy: true);
                 var form = ReadGrokForm();
                 var text = await _rt.TestGrokSettingsAsync(form);
+                PaintGrokMode();
                 PaintGrokStatus(text, error: _rt.GrokStatusIsError);
             });
         };
         _setupBody.Children.Add(_testGrokBtn);
         _grokStatus = new TextBlock { Foreground = Brush("#F3F6FB"), TextWrapping = TextWrapping.Wrap, MinHeight = 48 };
         _setupBody.Children.Add(_grokStatus);
+        RefreshSetup();
     }
 
-    GrokSettings ReadGrokForm() => _rt.GrokSettingsFromForm(_grokKey?.Text, _grokModel?.Text, _grokEndpoint?.Text, _grokCap?.Text, _grokDemo?.IsChecked == true);
+    GrokSettings ReadGrokForm() => _rt.GrokSettingsFromForm(_grokKey?.Text, _grokModel?.Text, _grokEndpoint?.Text, _grokCap?.Text, GrokMockOn);
+
+    bool GrokMockOn => _grokDemo?.IsChecked == true;
+
+    void ApplyGrokFormFromUi() => _rt.ApplyGrokForm(_grokKey?.Text, _grokModel?.Text, _grokEndpoint?.Text, _grokCap?.Text, GrokMockOn);
+
+    void PaintGrokMode()
+    {
+        if (_grokMode == null) return;
+        bool mock = GrokMockOn;
+        _grokMode.Text = mock
+            ? "GROK MOCK ON · local review, no network. ECU Demo telemetry can still run."
+            : "GROK MOCK OFF · live xAI. ECU Demo does not block Test or Evaluate.";
+        _grokMode.Foreground = mock ? Brush("#FFD166") : Brush("#3DDC97");
+    }
 
     void PaintGrokStatus(string? text = null, bool? error = null, bool busy = false)
     {
@@ -530,23 +570,30 @@ public partial class MainView : UserControl
 
     void RefreshSetup()
     {
-        var v = _rt.Vehicle;
-        if (_name != null) _name.Text = v.Name;
-        if (_target != null) _target.Text = v.Target;
-        if (_rpm != null) _rpm.Text = v.RpmMax.ToString("0");
-        if (_red != null) _red.Text = v.Redline.ToString("0");
-        if (_shift != null) _shift.Text = v.ShiftStartRpm.ToString("0");
-        if (_map != null) _map.Text = v.MapMaxKpa.ToString("0");
-        if (_theme != null) _theme.SelectedItem = v.Theme;
-        var g = _rt.GrokSettings;
-        if (_grokModel != null) _grokModel.Text = g.Model;
-        if (_grokEndpoint != null) _grokEndpoint.Text = g.Endpoint;
-        if (_grokCap != null) _grokCap.Text = g.MaxChangePercent.ToString("0");
-        if (_grokDemo != null) _grokDemo.IsChecked = g.DemoMode;
-        if (_grokStatus != null && string.IsNullOrWhiteSpace(_rt.GrokStatus))
-            PaintGrokStatus(GrokSettingsStore.StatusText(g), error: false);
-        else PaintGrokStatus();
-        if (_grokKey != null) _grokKey.Watermark = string.IsNullOrWhiteSpace(g.ApiKey) ? "xAI API key (leave blank to keep / use XAI_API_KEY)" : "API key saved locally — paste to replace";
+        _syncingSetup = true;
+        try
+        {
+            var v = _rt.Vehicle;
+            if (_name != null) _name.Text = v.Name;
+            if (_target != null) _target.Text = v.Target;
+            if (_rpm != null) _rpm.Text = v.RpmMax.ToString("0");
+            if (_red != null) _red.Text = v.Redline.ToString("0");
+            if (_shift != null) _shift.Text = v.ShiftStartRpm.ToString("0");
+            if (_map != null) _map.Text = v.MapMaxKpa.ToString("0");
+            if (_theme != null) _theme.SelectedItem = v.Theme;
+            var g = _rt.GrokSettings;
+            if (_grokModel != null) _grokModel.Text = g.Model;
+            if (_grokEndpoint != null) _grokEndpoint.Text = g.Endpoint;
+            if (_grokCap != null) _grokCap.Text = g.MaxChangePercent.ToString("0");
+            if (_grokDemo != null) _grokDemo.IsChecked = g.DemoMode;
+            PaintGrokMode();
+            if (_grokStatus != null && string.IsNullOrWhiteSpace(_rt.GrokStatus))
+                PaintGrokStatus(GrokSettingsStore.StatusText(g), error: false);
+            else PaintGrokStatus();
+            if (_grokKey != null) _grokKey.Watermark = string.IsNullOrWhiteSpace(g.ApiKey) ? "xAI API key (leave blank to keep / use XAI_API_KEY)" : "API key saved locally — paste to replace";
+            if (_setupDemoBtn != null) _setupDemoBtn.Content = _rt.DemoRunning ? "Stop demo" : "Start demo";
+        }
+        finally { _syncingSetup = false; }
     }
 
     void Safe(Action action)

@@ -88,7 +88,7 @@ public class GrokClientAndWorkshopTests
         var demo = await GrokConnectionTest.RunAsync(new ScriptedClient("should-not-run", null), new GrokSettings { DemoMode = true });
         Assert.True(demo.Ok);
         Assert.True(demo.UsedMock);
-        Assert.Contains("Demo", demo.Status);
+        Assert.Contains("GROK MOCK ON", demo.Status);
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public class GrokClientAndWorkshopTests
             rt.Changed += () => { if (!string.IsNullOrWhiteSpace(rt.GrokStatus)) seen.Add(rt.GrokStatus); };
 
             var test = await rt.TestGrokSettingsAsync(rt.GrokSettingsFromForm(null, "grok-4.3", null, "15", demoMode: true));
-            Assert.Contains("Demo", test);
+            Assert.Contains("GROK MOCK ON", test);
             Assert.False(string.IsNullOrWhiteSpace(rt.LastMessage));
             Assert.Contains(seen, s => s.Contains("Testing", StringComparison.OrdinalIgnoreCase));
 
@@ -187,7 +187,7 @@ public class GrokClientAndWorkshopTests
             Assert.Contains("Analyse", rt.GrokEval.Status);
             Assert.False(string.IsNullOrWhiteSpace(rt.LastMessage));
 
-            store.Save(new GrokSettings { DemoMode = false, ApiKey = "", Model = "grok-4.3" });
+            rt.SaveGrokSettings(new GrokSettings { DemoMode = false, ApiKey = "", Model = "grok-4.3" });
             Environment.SetEnvironmentVariable(GrokSettingsStore.ApiKeyEnvVar, null);
             var missing = await rt.TestGrokSettingsAsync();
             Assert.Contains("API key", missing);
@@ -197,6 +197,120 @@ public class GrokClientAndWorkshopTests
         {
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
+    }
+
+    [Fact]
+    public async Task Turning_grok_mock_off_pings_live_xai_even_while_ecu_demo_is_running()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wmt-live-" + Guid.NewGuid().ToString("N"));
+        var settingsPath = Path.Combine(root, "grok-settings.json");
+        Directory.CreateDirectory(root);
+        var client = new CountingClient("pong");
+        try
+        {
+            var store = new GrokSettingsStore(settingsPath);
+            store.Save(new GrokSettings { DemoMode = true, Model = "grok-4.3" });
+            var rt = new ClusterRuntime(store, client, Path.Combine(root, "vehicles"));
+            rt.ReloadTable();
+
+            var run = rt.StartAsync("demo");
+            await WaitUntil(() => rt.DemoRunning, TimeSpan.FromSeconds(3));
+            Assert.True(rt.DemoRunning);
+
+            rt.ApplyGrokForm("live-key", "grok-4.3", null, "15", demoMode: false);
+            Assert.False(rt.GrokSettings.DemoMode);
+            var live = await rt.TestGrokSettingsAsync(rt.GrokSettingsFromForm("live-key", "grok-4.3", null, "15", demoMode: false));
+            Assert.DoesNotContain("GROK MOCK ON", live);
+            Assert.Contains("connection OK", live, StringComparison.OrdinalIgnoreCase);
+            Assert.True(client.Calls >= 1);
+            Assert.False(rt.LastGrokTest!.UsedMock);
+            Assert.False(client.LastDemoMode);
+
+            rt.SaveGrokSettings(rt.GrokSettingsFromForm("live-key", "grok-4.3", null, "15", demoMode: false));
+            Assert.False(store.Load().DemoMode);
+            Assert.Equal("live-key", store.Load().ApiKey);
+
+            client.Reply = """{"summary":"live review","warnings":[],"adjustments":[]}""";
+            await WaitUntil(() => LogHasRows(rt.LastLogPath), TimeSpan.FromSeconds(6));
+            Assert.True(rt.DemoRunning);
+            // Short demo logs are still cold and in warmup; loosen those gates so Evaluate has proposals to review.
+            rt.AnalyseLogs([rt.LastLogPath!], new VeTuneOptions { MinCoolantC = 0, MinOccupancySeconds = 0.05, MinWeight = 0.5, EnrichmentActive = 1000 });
+            Assert.NotNull(rt.Analysis);
+            Assert.True(rt.Analysis!.Cells.Count > 0, $"{rt.Analysis.Used}/{rt.Analysis.Total} used. Rejects: {string.Join(", ", rt.Analysis.Rejected.Select(kv => kv.Key + " " + kv.Value))}. Missing: {string.Join(", ", rt.Analysis.MissingColumns)}");
+            int beforeEval = client.Calls;
+            await rt.EvaluateWithGrokAsync();
+            Assert.True(client.Calls > beforeEval);
+            Assert.NotNull(rt.GrokEval);
+            Assert.True(rt.GrokEval!.Ok);
+            Assert.False(rt.GrokEval.UsedMock);
+            Assert.DoesNotContain("mock", rt.GrokEval.Status, StringComparison.OrdinalIgnoreCase);
+
+            rt.ApplyGrokForm("live-key", "grok-4.3", null, "15", demoMode: true);
+            var mock = await rt.TestGrokSettingsAsync(rt.GrokSettingsFromForm("live-key", "grok-4.3", null, "15", demoMode: true));
+            Assert.Contains("GROK MOCK ON", mock);
+            Assert.True(rt.LastGrokTest!.UsedMock);
+            int afterMock = client.Calls;
+            await rt.EvaluateWithGrokAsync();
+            Assert.Equal(afterMock, client.Calls);
+            Assert.True(rt.GrokEval!.UsedMock);
+
+            rt.SaveGrokSettings(rt.GrokSettingsFromForm("live-key", "grok-4.3", null, "15", demoMode: true));
+            Assert.True(store.Load().DemoMode);
+
+            await rt.StopAsync();
+            await run;
+            Assert.False(rt.Running);
+            Assert.False(rt.DemoRunning);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task Demo_toggle_stop_leaves_runtime_idle()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wmt-demo-toggle-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var rt = new ClusterRuntime(new GrokSettingsStore(Path.Combine(root, "grok-settings.json")), new CountingClient("pong"), Path.Combine(root, "vehicles"));
+            var run = rt.StartAsync("demo");
+            await WaitUntil(() => rt.DemoRunning, TimeSpan.FromSeconds(3));
+            Assert.True(rt.Running);
+            await rt.StopAsync();
+            await run;
+            Assert.False(rt.Running);
+            Assert.False(rt.DemoRunning);
+
+            var run2 = rt.StartAsync("demo");
+            await WaitUntil(() => rt.DemoRunning, TimeSpan.FromSeconds(3));
+            await rt.StopAsync();
+            await run2;
+            Assert.False(rt.DemoRunning);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    static async Task WaitUntil(Func<bool> pred, TimeSpan timeout)
+    {
+        var start = DateTime.UtcNow;
+        while (!pred())
+        {
+            if (DateTime.UtcNow - start > timeout) throw new TimeoutException("Condition was not reached.");
+            await Task.Delay(40);
+        }
+    }
+
+    static bool LogHasRows(string? path)
+    {
+        if (path == null || !File.Exists(path)) return false;
+        try { return LogData.Load(path).Rows > 20; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException) { return false; }
     }
 
     static GrokEvalRequest Req()
@@ -218,6 +332,19 @@ public class GrokClientAndWorkshopTests
     {
         public Task<string> CompleteAsync(string systemPrompt, string userPayload, GrokSettings settings, CancellationToken ct = default)
             => error != null ? Task.FromException<string>(error) : Task.FromResult(json ?? "");
+    }
+
+    sealed class CountingClient(string reply) : IGrokChatClient
+    {
+        public string Reply { get; set; } = reply;
+        public int Calls { get; private set; }
+        public bool LastDemoMode { get; private set; }
+        public Task<string> CompleteAsync(string systemPrompt, string userPayload, GrokSettings settings, CancellationToken ct = default)
+        {
+            Calls++;
+            LastDemoMode = settings.DemoMode;
+            return Task.FromResult(Reply);
+        }
     }
 
     sealed class StubHandler(string response, HttpStatusCode code = HttpStatusCode.OK) : HttpMessageHandler

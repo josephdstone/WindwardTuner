@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using WMT.ClusterUi;
+using WMT.Core.Settings;
 using WMT.Core.Tuning;
 using WMT.Core.Wizards;
 
@@ -14,11 +15,16 @@ public partial class MainView : UserControl
     readonly ClusterRuntime _rt;
     readonly SkiaCanvas _cluster = new();
     readonly SkiaCanvas _table = new();
+    readonly SkiaCanvas _logger = new();
+    readonly SkiaCanvas _grok = new();
     readonly DispatcherTimer _tick;
     readonly TextBlock _status = new() { Foreground = Brushes.LightGray, Margin = new(8), TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock _loggerStatus = new() { Foreground = Brushes.LightGray, Margin = new(8), TextWrapping = TextWrapping.Wrap };
     readonly StackPanel _tunerSide = new() { Spacing = 8, Margin = new(8) };
     readonly StackPanel _settingsBody = new() { Spacing = 8, Margin = new(12) };
     readonly StackPanel _setupBody = new() { Spacing = 8, Margin = new(12) };
+    readonly StackPanel _loggerSide = new() { Spacing = 8, Margin = new(8) };
+    readonly GrokEvalPainter _grokPainter = new();
     bool _driveChromeHidden;
     CellRange? _dragStart;
     bool _panning;
@@ -33,15 +39,18 @@ public partial class MainView : UserControl
         _rt = rt;
         _cluster.Paint = (c, w, h) => { _rt.Cluster.Draw(c, w, h); };
         _table.Paint = (c, w, h) => { _rt.Table.Draw(c, w, h); };
+        _logger.Paint = (c, w, h) => { _rt.Logger.Draw(c, w, h); };
+        _grok.Paint = (c, w, h) => { SyncGrokPainter(); _grokPainter.Draw(c, w, h); };
         _table.PointerPressed += OnTableDown;
+        _grok.PointerPressed += OnGrokDown;
         _table.PointerMoved += OnTableMove;
         _table.PointerReleased += (_, _) => { _panning = false; _dragStart = null; };
         _table.PointerWheelChanged += OnWheel;
         _rt.Changed += () => Dispatcher.UIThread.Post(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _tick.Tick += (_, _) => { _cluster.InvalidateVisual(); _table.InvalidateVisual(); };
+        _tick.Tick += (_, _) => { _cluster.InvalidateVisual(); _table.InvalidateVisual(); _logger.InvalidateVisual(); _grok.InvalidateVisual(); };
         _tick.Start();
-        BuildTuner(); BuildSettings(); BuildSetup();
+        BuildTuner(); BuildLogger(); BuildSettings(); BuildSetup();
         Show(AppPage.Drive);
         _rt.ReloadTable();
     }
@@ -50,10 +59,10 @@ public partial class MainView : UserControl
     {
         bool hideChrome = _rt.Page == AppPage.Drive && _rt.Running && _driveChromeHidden;
         NavBar.IsVisible = true;
-        BtnDrive.IsVisible = BtnPit.IsVisible = BtnTuner.IsVisible = BtnSettings.IsVisible = BtnSetup.IsVisible = !hideChrome;
+        BtnDrive.IsVisible = BtnPit.IsVisible = BtnTuner.IsVisible = BtnLogger.IsVisible = BtnSettings.IsVisible = BtnSetup.IsVisible = !hideChrome;
         BtnDemo.IsVisible = BtnConnect.IsVisible = !hideChrome;
         BtnMenu.IsVisible = hideChrome;
-        _cluster.InvalidateVisual(); _table.InvalidateVisual();
+        _cluster.InvalidateVisual(); _table.InvalidateVisual(); _logger.InvalidateVisual(); _grok.InvalidateVisual();
         _status.Text = _rt.LastMessage ?? "";
         BtnConnect.Content = _rt.Running ? "Stop" : "Connect";
     }
@@ -70,12 +79,20 @@ public partial class MainView : UserControl
                 Body.Children.Add(_cluster);
                 break;
             case AppPage.Tuner:
-                var split = new Grid { ColumnDefinitions = new ColumnDefinitions("*,320") };
-                split.Children.Add(_table);
+                var split = new Grid { ColumnDefinitions = new ColumnDefinitions("*,340") };
+                split.Children.Add(_rt.GrokEval != null ? _grok : _table);
                 var scroll = new ScrollViewer { Content = _tunerSide };
                 Grid.SetColumn(scroll, 1); split.Children.Add(scroll);
                 Body.Children.Add(split);
                 RefreshTunerSide();
+                break;
+            case AppPage.Logger:
+                var logSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,280") };
+                logSplit.Children.Add(_logger);
+                var logScroll = new ScrollViewer { Content = _loggerSide };
+                Grid.SetColumn(logScroll, 1); logSplit.Children.Add(logScroll);
+                Body.Children.Add(logSplit);
+                RefreshLoggerSide();
                 break;
             case AppPage.Settings:
                 Body.Children.Add(new ScrollViewer { Content = _settingsBody });
@@ -132,6 +149,14 @@ public partial class MainView : UserControl
             var p = _rt.LastLogPath ?? throw new InvalidOperationException("No drive log yet. Connect or run demo first.");
             _rt.AnalyseLogs([p]);
         });
+        var grokBtn = new Button { Content = "Evaluate with Grok", MinHeight = 48, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        grokBtn.Click += async (_, _) =>
+        {
+            try { await _rt.EvaluateWithGrokAsync(); Show(AppPage.Tuner); }
+            catch (Exception ex) { _status.Text = ex.Message; }
+        };
+        _tunerSide.Children.Add(grokBtn);
+        B("Apply accepted Grok cells", () => _rt.ApplyGrokAccepted());
         B("Smooth proposals (optional)", () =>
         {
             if (_rt.Editor == null || _rt.Analysis == null) return;
@@ -157,6 +182,37 @@ public partial class MainView : UserControl
         }
         else if (_rt.Editor != null && _rt.Table.View.Selection is { } s)
             _status.Text = $"Selected {_rt.Editor.Table[s.Row0, s.Col0]:0.0}  ·  {_rt.Editor.Diff().Count} cells changed";
+        if (_rt.GrokEval is { } g)
+        {
+            _status.Text += "\n" + g.Status;
+            if (!string.IsNullOrWhiteSpace(g.Summary)) _status.Text += "\n" + g.Summary;
+            foreach (var w in g.Warnings.Take(4)) _status.Text += "\n• " + w;
+            if (_rt.Table.View.Selection is { } sel && g.Adjustments.FirstOrDefault(c => c.Row == sel.Row0 && c.Col == sel.Col0) is { } ga)
+                _status.Text += $"\nGrok {ga.Current:0.0} → {ga.AutoTune:0.0} → {ga.FinalValue:0.0} ({ga.Action}): {ga.Reason}";
+        }
+    }
+
+    void SyncGrokPainter()
+    {
+        _grokPainter.Theme = _rt.CurrentTheme;
+        _grokPainter.View.Table = _rt.Editor?.Table;
+        _grokPainter.View.Analysis = _rt.Analysis;
+        _grokPainter.View.Evaluation = _rt.GrokEval;
+        _grokPainter.View.Accepted.Clear();
+        foreach (var a in _rt.GrokAccepted) _grokPainter.View.Accepted.Add(a);
+        _grokPainter.Table.View.Live = _rt.Table.View.Live;
+        _grokPainter.Table.View.Selection = _rt.Table.View.Selection;
+    }
+
+    void OnGrokDown(object? s, PointerPressedEventArgs e)
+    {
+        var p = e.GetPosition(_grok);
+        if (_grokPainter.Table.TryCellAt((float)p.X, (float)p.Y, out int r, out int c))
+        {
+            _rt.Table.View.Selection = CellRange.One(r, c);
+            if (_rt.GrokEval != null) _rt.ToggleGrokCell(r, c);
+            RefreshTunerSide();
+        }
     }
 
     void OnTableDown(object? s, PointerPressedEventArgs e)
@@ -239,8 +295,10 @@ public partial class MainView : UserControl
         catch (Exception ex) { _status.Text = ex.Message; }
     }
 
-    TextBox? _target, _name, _rpm, _red, _shift, _map;
+    TextBox? _target, _name, _rpm, _red, _shift, _map, _grokKey, _grokModel, _grokEndpoint, _grokCap;
     ComboBox? _theme;
+    CheckBox? _grokDemo;
+    TextBlock? _grokStatus;
 
     void BuildSetup()
     {
@@ -274,7 +332,78 @@ public partial class MainView : UserControl
         var demo = new Button { Content = "Start demo", MinHeight = 48 };
         demo.Click += OnDemo; _setupBody.Children.Add(demo);
         _setupBody.Children.Add(new TextBlock { Text = "Status appears on Auto Tuner after a run.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
-        _setupBody.Children.Add(new TextBlock { Text = "Read-only: this app never sends write or burn commands. USB serial: /dev/ttyUSB* or /dev/ttyACM*.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
+        _setupBody.Children.Add(new TextBlock { Text = "Read-only: this app never sends write or burn commands. USB serial: /dev/ttyUSB* or /dev/ttyACM* or com:COM3@115200.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
+        var logger = new Button { Content = "Open tooth / composite logger", MinHeight = 48 };
+        logger.Click += (_, _) => Show(AppPage.Logger); _setupBody.Children.Add(logger);
+
+        _setupBody.Children.Add(new TextBlock { Text = "AI / Grok settings", FontSize = 18, FontWeight = FontWeight.Bold, Foreground = Brushes.White, Margin = new(0, 12, 0, 0) });
+        _setupBody.Children.Add(new TextBlock { Text = "The API key is saved only on this computer. It is never written into source or a tune file. Demo mode runs a local mock review with no network.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
+        _grokKey = Field("xAI API key"); _grokKey.PasswordChar = '•';
+        _grokModel = Field("Model id (default grok-4)");
+        _grokEndpoint = Field("Chat completions endpoint");
+        _grokCap = Field("Per-pass clamp percent (default 15)");
+        _grokDemo = new CheckBox { Content = "Demo / mock evaluation (no API key needed)", MinHeight = 48, Foreground = Brushes.White };
+        _setupBody.Children.Add(_grokDemo);
+        _grokStatus = new TextBlock { Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap };
+        _setupBody.Children.Add(_grokStatus);
+        var saveGrok = new Button { Content = "Save Grok settings", MinHeight = 48 };
+        saveGrok.Click += (_, _) =>
+        {
+            try
+            {
+                var cur = _rt.GrokSettings;
+                _rt.SaveGrokSettings(cur with
+                {
+                    ApiKey = string.IsNullOrWhiteSpace(_grokKey!.Text) ? cur.ApiKey : _grokKey.Text.Trim(),
+                    Model = string.IsNullOrWhiteSpace(_grokModel!.Text) ? GrokSettingsStore.DefaultModel : _grokModel.Text.Trim(),
+                    Endpoint = string.IsNullOrWhiteSpace(_grokEndpoint!.Text) ? GrokSettingsStore.DefaultEndpoint : _grokEndpoint.Text.Trim(),
+                    MaxChangePercent = double.TryParse(_grokCap!.Text, out var cap) ? cap : 15,
+                    DemoMode = _grokDemo!.IsChecked == true
+                });
+                _grokKey.Text = "";
+                RefreshSetup();
+            }
+            catch (Exception ex) { _status.Text = ex.Message; }
+        };
+        _setupBody.Children.Add(saveGrok);
+        var testGrok = new Button { Content = "Test Grok settings", MinHeight = 48 };
+        testGrok.Click += (_, _) => { _grokStatus!.Text = _rt.TestGrokSettings(); };
+        _setupBody.Children.Add(testGrok);
+    }
+
+    void BuildLogger()
+    {
+        _loggerSide.Children.Add(new TextBlock { Text = "Tooth / Composite logger", FontSize = 18, FontWeight = FontWeight.Bold, Foreground = Brushes.White });
+        _loggerSide.Children.Add(new TextBlock { Text = "Read-only diagnostic capture. Demo works with no car. Live reads use 'r' only; tooth/composite start sequencing still needs on-car verification.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
+        void B(string label, Action a)
+        {
+            var b = new Button { Content = label, MinHeight = 48, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+            b.Click += (_, _) => { try { a(); RefreshLoggerSide(); _logger.InvalidateVisual(); } catch (Exception ex) { _status.Text = ex.Message; } };
+            _loggerSide.Children.Add(b);
+        }
+        B("Start demo capture", () => _rt.CaptureDemoLogs());
+        var live = new Button { Content = "Start live capture", MinHeight = 48, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        live.Click += async (_, _) =>
+        {
+            try { await _rt.CaptureLiveLogsAsync(); RefreshLoggerSide(); _logger.InvalidateVisual(); }
+            catch (Exception ex) { _status.Text = ex.Message; }
+        };
+        _loggerSide.Children.Add(live);
+        B("Tooth logger", () => _rt.SetLoggerMode(TriggerViewMode.Tooth));
+        B("Composite logger", () => _rt.SetLoggerMode(TriggerViewMode.Composite));
+        B("Pan left", () => _rt.PanLogger(-20));
+        B("Pan right", () => _rt.PanLogger(20));
+        B("Zoom in", () => _rt.ZoomLogger(true));
+        B("Zoom out", () => _rt.ZoomLogger(false));
+        B("Export CSV", () => { var path = _rt.ExportLoggerCsv(); _loggerStatus.Text = "Exported " + path; });
+        _loggerSide.Children.Add(_loggerStatus);
+    }
+
+    void RefreshLoggerSide()
+    {
+        var sync = _rt.CompositeCapture?.SyncLoss == true ? "SYNC LOSS" : "SYNC OK";
+        var demo = _rt.Logger.View.Simulated ? "DEMO · SIMULATED. " : "";
+        _loggerStatus.Text = demo + sync + ". " + (_rt.LastMessage ?? "Start a capture to draw tooth times or crank/cam waveforms.");
     }
 
     TextBox Field(string placeholder)
@@ -293,5 +422,12 @@ public partial class MainView : UserControl
         if (_shift != null) _shift.Text = v.ShiftStartRpm.ToString("0");
         if (_map != null) _map.Text = v.MapMaxKpa.ToString("0");
         if (_theme != null) _theme.SelectedItem = v.Theme;
+        var g = _rt.GrokSettings;
+        if (_grokModel != null) _grokModel.Text = g.Model;
+        if (_grokEndpoint != null) _grokEndpoint.Text = g.Endpoint;
+        if (_grokCap != null) _grokCap.Text = g.MaxChangePercent.ToString("0");
+        if (_grokDemo != null) _grokDemo.IsChecked = g.DemoMode;
+        if (_grokStatus != null) _grokStatus.Text = GrokSettingsStore.StatusText(g);
+        if (_grokKey != null) _grokKey.Watermark = string.IsNullOrWhiteSpace(g.ApiKey) ? "xAI API key (leave blank to keep / use XAI_API_KEY)" : "API key saved locally — paste to replace";
     }
 }

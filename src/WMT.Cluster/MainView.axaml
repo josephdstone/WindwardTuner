@@ -21,6 +21,7 @@
         <Button x:Name="BtnDrive" Content="Drive" MinHeight="48" MinWidth="88" Click="OnNav" Tag="Drive" />
         <Button x:Name="BtnPit" Content="Pit" MinHeight="48" MinWidth="88" Click="OnNav" Tag="Pit" />
         <Button x:Name="BtnTuner" Content="Auto Tuner" MinHeight="48" MinWidth="120" Click="OnNav" Tag="Tuner" />
+        <Button x:Name="BtnLogger" Content="Logger" MinHeight="48" MinWidth="96" Click="OnNav" Tag="Logger" />
         <Button x:Name="BtnSettings" Content="Settings" MinHeight="48" MinWidth="100" Click="OnNav" Tag="Settings" />
         <Button x:Name="BtnSetup" Content="Setup" MinHeight="48" MinWidth="88" Click="OnNav" Tag="Setup" />
         <Button x:Name="BtnDemo" Content="Demo" MinHeight="48" MinWidth="88" Click="OnDemo" />

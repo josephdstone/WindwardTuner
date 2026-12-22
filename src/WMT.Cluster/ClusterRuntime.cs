@@ -1,6 +1,7 @@
 using WMT.ClusterUi;
 using WMT.Core;
 using WMT.Core.Ini;
+using WMT.Core.Logging;
 using WMT.Core.Protocol;
 using WMT.Core.Settings;
 using WMT.Core.Tuning;
@@ -10,14 +11,16 @@ using WMT.Core.Wizards;
 
 namespace WMT.Cluster;
 
-public enum AppPage { Drive, Pit, Tuner, Settings, Setup }
+public enum AppPage { Drive, Pit, Tuner, Logger, Settings, Setup }
 
 /// <summary>In-process glue: Core controller, vehicle store, cluster state. No IPC.</summary>
 public sealed class ClusterRuntime
 {
     readonly VehicleStore _store;
     readonly TuneLibrary _lib;
+    readonly GrokSettingsStore _grokStore = new();
     readonly EcuController _controller = new(new DesktopTransportFactory());
+    readonly IGrokTuneEvaluator _grok = new GrokTuneEvaluator(new XaiChatClient());
     readonly SampleHistory _history = new(180);
     readonly ClusterTrace _trace = new();
     readonly SampleThrottle _ui = new(TimeSpan.FromMilliseconds(16)); // ~60 Hz redraw budget; traces still take every sample
@@ -29,6 +32,7 @@ public sealed class ClusterRuntime
 
     public ClusterPainter Cluster { get; } = new();
     public TablePainter Table { get; } = new();
+    public TriggerLogPainter Logger { get; } = new();
     public AppPage Page { get; set; } = AppPage.Drive;
     public string? LastMessage { get; private set; }
     public bool Running => _cts != null;
@@ -70,6 +74,7 @@ public sealed class ClusterRuntime
     {
         Cluster.Theme = CurrentTheme;
         Table.Theme = CurrentTheme;
+        Logger.Theme = CurrentTheme;
         Cluster.VehicleName = Vehicle.Name;
         Cluster.ShowLambda = Vehicle.ShowLambda;
     }
@@ -147,6 +152,12 @@ public sealed class ClusterRuntime
     public EcuDefinition? Ecu { get; private set; }
     public VeTuneResult? Analysis { get; private set; }
     public HashSet<(int R, int C)> Accepted { get; } = [];
+    public GrokTuneEvaluation? GrokEval { get; private set; }
+    public HashSet<(int R, int C)> GrokAccepted { get; } = [];
+    public GrokSettings GrokSettings => _grokStore.Load();
+    public ToothLogCapture? ToothCapture { get; private set; }
+    public TriggerLogCapture? TriggerCapture { get; private set; }
+    public CompositeLogCapture? CompositeCapture { get; private set; }
     public SettingsEditor? Settings { get; private set; }
     public SettingsView? SettingsView { get; private set; }
     public IReadOnlyDictionary<string, CurveDefinition> Curves { get; private set; } = new Dictionary<string, CurveDefinition>();
@@ -190,6 +201,7 @@ public sealed class ClusterRuntime
         Table.View.Selection = CellRange.One(0, 0);
         Table.View.Evidence = null;
         Analysis = null; Accepted.Clear();
+        GrokEval = null; GrokAccepted.Clear();
     }
 
     public void AnalyseLogs(IEnumerable<string> paths, VeTuneOptions? opt = null)
@@ -203,6 +215,7 @@ public sealed class ClusterRuntime
         foreach (var c in Analysis.Cells.Where(c => c.Confidence >= Confidence.Medium)) Accepted.Add((c.Row, c.Col));
         Table.View.Accepted.Clear();
         foreach (var a in Accepted) Table.View.Accepted.Add(a);
+        GrokEval = null; GrokAccepted.Clear();
     }
 
     public void ApplyAccepted()
@@ -212,6 +225,133 @@ public sealed class ClusterRuntime
         Table.View.Table = Editor.Table;
         Table.View.ShowCoverage = false;
         Table.View.Evidence = null;
+        GrokEval = null; GrokAccepted.Clear();
+    }
+
+    public async Task EvaluateWithGrokAsync()
+    {
+        if (Editor == null || Analysis == null) throw new InvalidOperationException("Analyse a drive log first.");
+        var settings = _grokStore.Load() with { MaxChangePercent = _grokStore.Load().MaxChangePercent };
+        GrokEval = await _grok.EvaluateAsync(new(Vehicle, Editor.Table, Analysis, settings.MaxChangePercent), settings);
+        LastMessage = GrokEval.Status;
+        GrokAccepted.Clear();
+        if (GrokEval.Ok)
+            foreach (var a in GrokEval.Adjustments.Where(a => a.Action != GrokCellAction.Reject))
+                GrokAccepted.Add((a.Row, a.Col));
+        Changed?.Invoke();
+    }
+
+    public void ToggleGrokCell(int row, int col)
+    {
+        var key = (row, col);
+        if (!GrokAccepted.Add(key)) GrokAccepted.Remove(key);
+        Changed?.Invoke();
+    }
+
+    public void ApplyGrokAccepted()
+    {
+        if (Editor == null || GrokEval == null || !GrokEval.Ok) return;
+        GrokTuneEvaluator.ApplyAccepted(Editor, GrokEval.Adjustments.Where(a => GrokAccepted.Contains((a.Row, a.Col))));
+        Table.View.Table = Editor.Table;
+        Table.View.ShowCoverage = false;
+        Table.View.Evidence = null;
+        LastMessage = "Grok-reviewed cells applied to the working copy. Save a new .msq. ECU not written.";
+        Changed?.Invoke();
+    }
+
+    public void SaveGrokSettings(GrokSettings settings)
+    {
+        _grokStore.Save(settings);
+        LastMessage = GrokSettingsStore.StatusText(settings);
+        Changed?.Invoke();
+    }
+
+    public string TestGrokSettings()
+    {
+        var s = _grokStore.Load();
+        LastMessage = GrokSettingsStore.StatusText(s);
+        Changed?.Invoke();
+        return LastMessage;
+    }
+
+    public void CaptureDemoLogs(bool syncLoss = true)
+    {
+        ToothCapture = FakeTriggerLog.Tooth(syncLoss: syncLoss);
+        TriggerCapture = FakeTriggerLog.Trigger();
+        CompositeCapture = FakeTriggerLog.Composite(syncLoss: syncLoss);
+        ShowLoggerCapture();
+        LastMessage = "DEMO · SIMULATED tooth and composite capture. Not a real ECU.";
+        Changed?.Invoke();
+    }
+
+    public async Task CaptureLiveLogsAsync()
+    {
+        if (Running) throw new InvalidOperationException("Stop the live session before a diagnostic logger capture.");
+        var target = TransportTarget.Parse(string.IsNullOrWhiteSpace(Vehicle.Target) ? "demo" : Vehicle.Target);
+        if (target.Kind == TransportKind.Demo) { CaptureDemoLogs(); return; }
+        if (!HasIni) throw new InvalidOperationException("Import an INI first.");
+        var def = EcuDefinition.Load(IniPath, Vehicle.Celsius, Vehicle.Oxygen);
+        await using var transport = new DesktopTransportFactory().Create(target);
+        var session = new Ms3Session(transport, def);
+        await session.ConnectAsync();
+        var log = new DiagnosticLogger(session);
+        ToothCapture = await log.CaptureToothAsync();
+        TriggerCapture = await log.CaptureTriggerAsync();
+        CompositeCapture = await log.CaptureCompositeAsync();
+        ShowLoggerCapture();
+        LastMessage = "Diagnostic logger pages read with 'r' only. Tooth/composite start sequencing still needs on-car verification.";
+        Changed?.Invoke();
+    }
+
+    public void SetLoggerMode(TriggerViewMode mode)
+    {
+        Logger.View.Mode = mode;
+        Changed?.Invoke();
+    }
+
+    public void PanLogger(int delta)
+    {
+        int n = Logger.View.Mode == TriggerViewMode.Tooth ? ToothCapture?.Frames.Count ?? 0 : CompositeCapture?.Frames.Count ?? 0;
+        Logger.View.WindowStart = Math.Clamp(Logger.View.WindowStart + delta, 0, Math.Max(0, n - 8));
+        Changed?.Invoke();
+    }
+
+    public void ZoomLogger(bool inward)
+    {
+        Logger.View.WindowCount = Math.Clamp(Logger.View.WindowCount + (inward ? -16 : 16), 16, 240);
+        Changed?.Invoke();
+    }
+
+    public string ExportLoggerCsv()
+    {
+        Directory.CreateDirectory(LogDir);
+        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        bool demo = ToothCapture?.Simulated == true || CompositeCapture?.Simulated == true;
+        string prefix = demo ? "demo-" : "wmt-";
+        if (Logger.View.Mode == TriggerViewMode.Tooth)
+        {
+            if (ToothCapture == null) throw new InvalidOperationException("No tooth capture to export.");
+            var path = Path.Combine(LogDir, $"{prefix}tooth-{stamp}.csv");
+            TriggerLogCsv.Write(path, TriggerLogCsv.Tooth(ToothCapture));
+            LastMessage = "Exported " + path;
+            Changed?.Invoke();
+            return path;
+        }
+        if (CompositeCapture == null) throw new InvalidOperationException("No composite capture to export.");
+        var cpath = Path.Combine(LogDir, $"{prefix}composite-{stamp}.csv");
+        TriggerLogCsv.Write(cpath, TriggerLogCsv.Composite(CompositeCapture));
+        LastMessage = "Exported " + cpath;
+        Changed?.Invoke();
+        return cpath;
+    }
+
+    void ShowLoggerCapture()
+    {
+        Logger.View.Tooth = ToothCapture;
+        Logger.View.Trigger = TriggerCapture;
+        Logger.View.Composite = CompositeCapture;
+        Logger.View.Simulated = ToothCapture?.Simulated == true || CompositeCapture?.Simulated == true;
+        Logger.View.WindowStart = 0;
     }
 
     public string SaveTuneCopy()

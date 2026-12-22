@@ -12,3 +12,9 @@ Re-check all three at the start of each UI task and append dated notes with sour
 - Material 3 Expressive usability: https://m3.material.io/foundations/usability/applying-m-3-expressive — one hero, scale and placement, avoid many equal tiles.
 - Windows Fluent typography / Mica: https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography and https://learn.microsoft.com/en-us/windows/apps/design/style/mica — chrome only.
 - Avalonia embedded Linux DRM: https://docs.avaloniaui.net/docs/platform-specific-guides/embedded-linux — prefer DRM/KMS over fbdev for tear-free kiosk.
+
+## 2026-12-22 — Grok evaluator and trigger logger
+- Apple HIG Materials: https://developer.apple.com/design/human-interface-guidelines/materials — Liquid Glass stays on navigation chrome; Grok review and logger plots use solid cards.
+- Material 3 Expressive usability: https://m3.material.io/foundations/usability/applying-m-3-expressive — one primary action (Evaluate / Start capture), status as words plus colour (`SYNC LOSS`, `DEMO · SIMULATED`, `GROK REVIEW`).
+- Windows Fluent typography / Mica: https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography and https://learn.microsoft.com/en-us/windows/apps/design/style/mica — optional chrome only; logger and workshop stay opaque for sunlight readability.
+- Touch targets stay ≥ 48 dp on 7"/10" Pi layouts.

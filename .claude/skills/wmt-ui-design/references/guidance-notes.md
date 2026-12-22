@@ -18,3 +18,8 @@ Re-check all three at the start of each UI task and append dated notes with sour
 - Material 3 Expressive usability: https://m3.material.io/foundations/usability/applying-m-3-expressive — one primary action (Evaluate / Start capture), status as words plus colour (`SYNC LOSS`, `DEMO · SIMULATED`, `GROK REVIEW`).
 - Windows Fluent typography / Mica: https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography and https://learn.microsoft.com/en-us/windows/apps/design/style/mica — optional chrome only; logger and workshop stay opaque for sunlight readability.
 - Touch targets stay ≥ 48 dp on 7"/10" Pi layouts.
+
+## 2026-12-22 — Grok Test / Evaluate feedback
+- Apple HIG Feedback: https://developer.apple.com/design/human-interface-guidelines/feedback — show progress immediately and keep a persistent success or failure result.
+- Material 3 progress indicators: https://m3.material.io/components/progress-indicators/overview — busy state on the action itself (`Testing Grok…` / `Evaluating with Grok…`).
+- Windows Fluent: https://learn.microsoft.com/en-us/windows/apps/design/controls/dialogs-and-flyouts/ — status stays next to the control that started the work; errors use words plus colour.

@@ -54,9 +54,9 @@ Preview PNGs: `dotnet run --project src/WMT.Cluster -- --preview preview`
 
 ### Grok AI evaluator
 
-After Analyse, **Evaluate with Grok** sends a compact review payload (vehicle, VE table, proposals, reject histogram, anomalies) to xAI Chat Completions (`https://api.x.ai/v1/chat/completions`, default model `grok-4`). Grok returns JSON with a summary, warnings, and per-cell approve / adjust / reject. Every adjusted value is clamped to the INI min/max **and** the per-pass cap (default ±15%). You toggle cells, apply to the working copy, and save a new `.msq`. The ECU is never written.
+After Analyse, **Evaluate with Grok** sends a compact review payload (vehicle, VE table, proposals, reject histogram, anomalies) to xAI Chat Completions (`https://api.x.ai/v1/chat/completions`, default model `grok-4.3`). The retired `grok-4` slug is remapped automatically. Grok returns JSON with a summary, warnings, and per-cell approve / adjust / reject. Every adjusted value is clamped to the INI min/max **and** the per-pass cap (default ±15%). You toggle cells, apply to the working copy, and save a new `.msq`. The ECU is never written.
 
-Setup → **AI / Grok settings**: password box for the API key (saved locally), model id, optional custom endpoint, Test, and **Demo / mock evaluation** so the full review UI works before a key is pasted. Alternatively set the `XAI_API_KEY` environment variable. The key is never stored in source.
+Setup → **AI / Grok settings**: password box for the API key (saved locally), model id, optional custom endpoint, **Test Grok settings** (pings xAI and shows model + latency, or a clear error), and **Demo / mock evaluation** so the full review UI works before a key is pasted. Test uses the values currently in the form, including a key that has not been saved yet. Alternatively set the `XAI_API_KEY` environment variable. Failures are shown in the Setup status line and appended to `%LocalAppData%\WindwardTuner\crash.log` with the key redacted. The key is never stored in source.
 
 ## Tooth / Composite logger
 

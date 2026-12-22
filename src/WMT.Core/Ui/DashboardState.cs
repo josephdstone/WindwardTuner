@@ -127,21 +127,28 @@ public sealed class SampleHistory(int capacity = 90)
 {
     sealed class Ring(int n) { public float[] Buf = new float[n]; public int Head, Count; }
     readonly Dictionary<string, Ring> _r = new();
+    readonly object _gate = new();
 
     public void Push(string key, double normalised)
     {
-        if (!_r.TryGetValue(key, out var r)) _r[key] = r = new Ring(capacity);
-        r.Buf[r.Head] = (float)Math.Clamp(normalised, 0, 1);
-        r.Head = (r.Head + 1) % capacity; if (r.Count < capacity) r.Count++;
+        lock (_gate)
+        {
+            if (!_r.TryGetValue(key, out var r)) _r[key] = r = new Ring(capacity);
+            r.Buf[r.Head] = (float)Math.Clamp(normalised, 0, 1);
+            r.Head = (r.Head + 1) % capacity; if (r.Count < capacity) r.Count++;
+        }
     }
 
-    public void Clear() => _r.Clear();
+    public void Clear() { lock (_gate) _r.Clear(); }
 
     public float[] Snapshot(string key)
     {
-        if (!_r.TryGetValue(key, out var r) || r.Count == 0) return [];
-        var o = new float[r.Count]; int start = (r.Head - r.Count + capacity) % capacity;
-        for (int i = 0; i < r.Count; i++) o[i] = r.Buf[(start + i) % capacity];
-        return o;
+        lock (_gate)
+        {
+            if (!_r.TryGetValue(key, out var r) || r.Count == 0) return [];
+            var o = new float[r.Count]; int start = (r.Head - r.Count + capacity) % capacity;
+            for (int i = 0; i < r.Count; i++) o[i] = r.Buf[(start + i) % capacity];
+            return o;
+        }
     }
 }

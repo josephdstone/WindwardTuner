@@ -119,28 +119,35 @@ public sealed record ClusterState(
 public sealed class ClusterTrace(int capacity = 1800)
 {
     readonly TracePoint[] _buf = new TracePoint[capacity];
+    readonly object _gate = new();
     int _head, _count;
 
     public void Push(double time, float rpmNorm, float afrErrorNorm)
     {
-        _buf[_head] = new(time, rpmNorm, afrErrorNorm);
-        _head = (_head + 1) % capacity;
-        if (_count < capacity) _count++;
+        lock (_gate)
+        {
+            _buf[_head] = new(time, rpmNorm, afrErrorNorm);
+            _head = (_head + 1) % capacity;
+            if (_count < capacity) _count++;
+        }
     }
 
-    public void Clear() { _head = 0; _count = 0; }
+    public void Clear() { lock (_gate) { _head = 0; _count = 0; } }
 
     public TracePoint[] Snapshot(double windowSeconds)
     {
-        if (_count == 0) return [];
-        int start = (_head - _count + capacity) % capacity;
-        double tEnd = _buf[(_head - 1 + capacity) % capacity].Time;
-        var list = new List<TracePoint>(_count);
-        for (int i = 0; i < _count; i++)
+        lock (_gate)
         {
-            var p = _buf[(start + i) % capacity];
-            if (tEnd - p.Time <= windowSeconds) list.Add(p);
+            if (_count == 0) return [];
+            int start = (_head - _count + capacity) % capacity;
+            double tEnd = _buf[(_head - 1 + capacity) % capacity].Time;
+            var list = new List<TracePoint>(_count);
+            for (int i = 0; i < _count; i++)
+            {
+                var p = _buf[(start + i) % capacity];
+                if (tEnd - p.Time <= windowSeconds) list.Add(p);
+            }
+            return list.ToArray();
         }
-        return list.ToArray();
     }
 }

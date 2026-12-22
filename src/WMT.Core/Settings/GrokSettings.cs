@@ -43,7 +43,7 @@ public sealed class GrokSettingsStore
             if (!File.Exists(_path)) return new();
             return Normalize(JsonSerializer.Deserialize(File.ReadAllText(_path), GrokSettingsJson.Default.GrokSettings) ?? new());
         }
-        catch (Exception ex) when (ex is JsonException or IOException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             return new();
         }

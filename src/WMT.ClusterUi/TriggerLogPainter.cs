@@ -54,8 +54,11 @@ public sealed class TriggerLogPainter
             canvas.DrawText("No tooth capture yet. Start capture or run demo.", plot.MidX - 160, plot.MidY, dim);
             return;
         }
-        int start = Math.Clamp(View.WindowStart, 0, Math.Max(0, frames.Count - 1));
-        int count = Math.Clamp(View.WindowCount, 8, frames.Count - start);
+        if (!TryWindow(frames.Count, View.WindowStart, View.WindowCount, out int start, out int count))
+        {
+            canvas.DrawText("No tooth capture yet. Start capture or run demo.", plot.MidX - 160, plot.MidY, dim);
+            return;
+        }
         double max = 0.1;
         for (int i = 0; i < count; i++) max = Math.Max(max, frames[start + i].ToothTimeMs);
         float pad = 18, baseY = plot.Bottom - 28, top = plot.Top + 18;
@@ -81,8 +84,11 @@ public sealed class TriggerLogPainter
             canvas.DrawText("No composite capture yet. Start capture or run demo.", plot.MidX - 180, plot.MidY, dim);
             return;
         }
-        int start = Math.Clamp(View.WindowStart, 0, Math.Max(0, frames.Count - 1));
-        int count = Math.Clamp(View.WindowCount, 8, frames.Count - start);
+        if (!TryWindow(frames.Count, View.WindowStart, View.WindowCount, out int start, out int count))
+        {
+            canvas.DrawText("No composite capture yet. Start capture or run demo.", plot.MidX - 180, plot.MidY, dim);
+            return;
+        }
         double t0 = frames[start].TimeMs - frames[start].ToothTimeMs;
         double t1 = frames[start + count - 1].TimeMs;
         double span = Math.Max(0.001, t1 - t0);
@@ -116,6 +122,23 @@ public sealed class TriggerLogPainter
             path.LineTo(x, Y(held));
         }
         canvas.DrawPath(path, stroke);
+    }
+
+    /// <summary>
+    /// Window into a capture. Never uses <see cref="Math.Clamp(int,int,int)"/> with min &gt; max,
+    /// which throws when a pan from a longer tooth log is applied to a shorter composite log
+    /// or when a capture has fewer than 8 frames.
+    /// </summary>
+    public static bool TryWindow(int frameCount, int windowStart, int windowCount, out int start, out int count)
+    {
+        start = 0; count = 0;
+        if (frameCount <= 0) return false;
+        start = Math.Clamp(windowStart, 0, frameCount - 1);
+        int available = frameCount - start;
+        if (available <= 0) return false;
+        int wanted = windowCount < 1 ? 1 : windowCount;
+        count = Math.Min(wanted, available);
+        return count > 0;
     }
 
     static SKPaint Paint(SKColor c, float size, bool bold) => new()

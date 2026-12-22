@@ -15,7 +15,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*">
+  <Grid RowDefinitions="Auto,*,Auto">
     <Border x:Name="NavBar" Grid.Row="0" Background="#111723" Padding="8,6" MinHeight="56">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <Button x:Name="BtnDrive" Content="Drive" MinHeight="48" MinWidth="88" Click="OnNav" Tag="Drive" />
@@ -31,5 +31,8 @@
       </StackPanel>
     </Border>
     <Grid Grid.Row="1" x:Name="Body" />
+    <Border x:Name="Banner" Grid.Row="2" Background="#1A2232" Padding="12,8" IsVisible="False">
+      <TextBlock x:Name="BannerText" Foreground="#FFB547" TextWrapping="Wrap" />
+    </Border>
   </Grid>
 </UserControl>

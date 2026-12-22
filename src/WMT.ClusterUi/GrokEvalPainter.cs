@@ -26,14 +26,17 @@ public sealed class GrokEvalPainter
         canvas.Clear(th.Bg0);
         float side = Math.Min(420, width * 0.38f);
         canvas.Save();
-        canvas.ClipRect(new SKRect(0, 0, width - side, height));
-        Table.Theme = th;
-        Table.View.Table = View.Table;
-        Table.View.Evidence = View.Analysis?.Cells;
-        Table.View.Accepted.Clear();
-        foreach (var a in View.Accepted) Table.View.Accepted.Add(a);
-        Table.Draw(canvas, (int)(width - side), height);
-        canvas.Restore();
+        try
+        {
+            canvas.ClipRect(new SKRect(0, 0, width - side, height));
+            Table.Theme = th;
+            Table.View.Table = View.Table;
+            Table.View.Evidence = View.Analysis?.Cells;
+            Table.View.Accepted.Clear();
+            foreach (var a in View.Accepted) Table.View.Accepted.Add(a);
+            Table.Draw(canvas, Math.Max(1, (int)(width - side)), height);
+        }
+        finally { canvas.Restore(); }
 
         using var card = new SKPaint { Color = th.Bg1, IsAntialias = true };
         canvas.DrawRoundRect(width - side + 8, 8, side - 16, height - 16, 12, 12, card);

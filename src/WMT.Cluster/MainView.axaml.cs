@@ -39,22 +39,25 @@ public partial class MainView : UserControl
     {
         InitializeComponent();
         _rt = rt;
-        _cluster.Paint = (c, w, h) => { _rt.Cluster.Draw(c, w, h); };
-        _table.Paint = (c, w, h) => { _rt.Table.Draw(c, w, h); };
-        _logger.Paint = (c, w, h) => { _rt.Logger.Draw(c, w, h); };
-        _grok.Paint = (c, w, h) => { SyncGrokPainter(); _grokPainter.Draw(c, w, h); };
+        _cluster.Paint = (c, w, h) => { lock (_rt.Sync) _rt.Cluster.Draw(c, w, h); };
+        _table.Paint = (c, w, h) => { lock (_rt.Sync) _rt.Table.Draw(c, w, h); };
+        _logger.Paint = (c, w, h) => { lock (_rt.Sync) _rt.Logger.Draw(c, w, h); };
+        _grok.Paint = (c, w, h) => { lock (_rt.Sync) { SyncGrokPainter(); _grokPainter.Draw(c, w, h); } };
         _table.PointerPressed += OnTableDown;
         _grok.PointerPressed += OnGrokDown;
         _table.PointerMoved += OnTableMove;
         _table.PointerReleased += (_, _) => { _panning = false; _dragStart = null; };
         _table.PointerWheelChanged += OnWheel;
-        _rt.Changed += () => Dispatcher.UIThread.Post(Refresh);
+        _rt.Changed += () => Dispatcher.UIThread.Post(() => Safe(Refresh));
         _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _tick.Tick += (_, _) => { _cluster.InvalidateVisual(); _table.InvalidateVisual(); _logger.InvalidateVisual(); _grok.InvalidateVisual(); };
+        _tick.Tick += (_, _) => Safe(() =>
+        {
+            _cluster.InvalidateVisual(); _table.InvalidateVisual(); _logger.InvalidateVisual(); _grok.InvalidateVisual();
+        });
         _tick.Start();
         BuildTuner(); BuildLogger(); BuildSettings(); BuildSetup();
         Show(AppPage.Drive);
-        _rt.ReloadTable();
+        Safe(() => _rt.ReloadTable());
     }
 
     void Refresh()
@@ -79,7 +82,29 @@ public partial class MainView : UserControl
             _testGrokBtn.IsEnabled = !_rt.GrokBusy;
             _testGrokBtn.Content = _rt.GrokBusy ? "Testing Grok…" : "Test Grok settings";
         }
+        if (!string.IsNullOrWhiteSpace(_rt.LastMessage) && LooksLikeError(_rt.LastMessage))
+            ShowBanner(_rt.LastMessage);
     }
+
+    static bool LooksLikeError(string message) =>
+        message.Contains("fail", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("error", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("cannot", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("could not", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("Nothing to save", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("No drive log", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("No tooth capture", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("No composite capture", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("Analyse a drive log", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("GROK UNAVAILABLE", StringComparison.OrdinalIgnoreCase);
+
+    void ShowBanner(string message)
+    {
+        BannerText.Text = message;
+        Banner.IsVisible = true;
+    }
+
+    void HideBanner() => Banner.IsVisible = false;
 
     void Show(AppPage page)
     {
@@ -153,26 +178,33 @@ public partial class MainView : UserControl
         }
     }
 
-    void OnNav(object? s, RoutedEventArgs e)
+    void OnNav(object? s, RoutedEventArgs e) => Safe(() =>
     {
+        HideBanner();
         if (s is Button { Tag: string tag } && Enum.TryParse<AppPage>(tag, out var p)) Show(p);
-    }
+    });
 
-    void OnFullDrive(object? s, RoutedEventArgs e) { _driveChromeHidden = true; Show(AppPage.Drive); }
-    void OnShowMenu(object? s, RoutedEventArgs e) { _driveChromeHidden = false; Refresh(); }
+    void OnFullDrive(object? s, RoutedEventArgs e) => Safe(() => { _driveChromeHidden = true; Show(AppPage.Drive); });
+    void OnShowMenu(object? s, RoutedEventArgs e) => Safe(() => { _driveChromeHidden = false; Refresh(); });
 
     async void OnDemo(object? s, RoutedEventArgs e)
     {
-        if (_rt.Running) return;
-        Show(AppPage.Drive);
-        await _rt.StartAsync("demo");
+        await SafeAsync(async () =>
+        {
+            if (_rt.Running) return;
+            Show(AppPage.Drive);
+            await _rt.StartAsync("demo");
+        });
     }
 
     async void OnConnect(object? s, RoutedEventArgs e)
     {
-        if (_rt.Running) { _rt.Stop(); return; }
-        var target = string.IsNullOrWhiteSpace(_rt.Vehicle.Target) ? "demo" : _rt.Vehicle.Target;
-        await _rt.StartAsync(target);
+        await SafeAsync(async () =>
+        {
+            if (_rt.Running) { _rt.Stop(); return; }
+            var target = string.IsNullOrWhiteSpace(_rt.Vehicle.Target) ? "demo" : _rt.Vehicle.Target;
+            await _rt.StartAsync(target);
+        });
     }
 
     void BuildTuner()
@@ -182,17 +214,14 @@ public partial class MainView : UserControl
         void B(string label, Action a)
         {
             var b = new Button { Content = label, MinHeight = 48, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-            b.Click += (_, _) =>
+            b.Click += (_, _) => Safe(() =>
             {
-                try { a(); RefreshTunerSide(); _table.InvalidateVisual(); _grok.InvalidateVisual(); }
-                catch (Exception ex)
-                {
-                    CrashLog.Write("Tuner", ex);
-                    _rt.ReportError(CrashLog.UserMessage(ex));
-                    _status.Foreground = Brush("#FF5470");
-                    _status.Text = _rt.LastMessage;
-                }
-            };
+                a();
+                RefreshTunerSide();
+                _table.InvalidateVisual();
+                _grok.InvalidateVisual();
+                HideBanner();
+            });
             _tunerSide.Children.Add(b);
         }
         B("−1%", () => { if (_rt.Editor != null && _rt.Table.View.Selection is { } sel) _rt.Editor.ScalePercent(sel, -1); SyncTable(); });
@@ -202,39 +231,23 @@ public partial class MainView : UserControl
         B("Undo", () => { _rt.Editor?.Undo(); SyncTable(); });
         B("Redo", () => { _rt.Editor?.Redo(); SyncTable(); });
         var analyseBtn = new Button { Content = "Analyse last drive log", MinHeight = 48, HorizontalAlignment = HorizontalAlignment.Stretch };
-        analyseBtn.Click += (_, _) =>
+        analyseBtn.Click += (_, _) => Safe(() =>
         {
-            try
-            {
-                var p = _rt.LastLogPath ?? throw new InvalidOperationException("No drive log yet. Connect or run demo first.");
-                _rt.AnalyseLogs([p]);
-                Show(AppPage.Tuner);
-            }
-            catch (Exception ex)
-            {
-                CrashLog.Write("Analyse", ex);
-                _rt.ReportError(CrashLog.UserMessage(ex));
-                _status.Foreground = Brush("#FF5470");
-                _status.Text = _rt.LastMessage;
-            }
-        };
+            var p = _rt.LastLogPath ?? throw new InvalidOperationException("No drive log yet. Connect or run demo first.");
+            _rt.AnalyseLogs([p]);
+            Show(AppPage.Tuner);
+        });
         _tunerSide.Children.Add(analyseBtn);
         _grokBtn = new Button { Content = "Evaluate with Grok", MinHeight = 48, HorizontalAlignment = HorizontalAlignment.Stretch };
         _grokBtn.Click += async (_, _) =>
         {
-            try
+            await SafeAsync(async () =>
             {
                 _status.Text = "Evaluating with Grok…";
                 _status.Foreground = Brush("#FFB547");
                 await _rt.EvaluateWithGrokAsync();
                 Show(AppPage.Tuner);
-            }
-            catch (Exception ex)
-            {
-                CrashLog.Write("EvaluateWithGrok", ex);
-                _status.Foreground = Brush("#FF5470");
-                _status.Text = string.IsNullOrWhiteSpace(ex.Message) ? "Grok evaluation failed." : CrashLog.UserMessage(ex);
-            }
+            });
         };
         _tunerSide.Children.Add(_grokBtn);
         B("Apply accepted Grok cells", () => _rt.ApplyGrokAccepted());
@@ -301,7 +314,7 @@ public partial class MainView : UserControl
         _grokPainter.Table.View.Selection = _rt.Table.View.Selection;
     }
 
-    void OnGrokDown(object? s, PointerPressedEventArgs e)
+    void OnGrokDown(object? s, PointerPressedEventArgs e) => Safe(() =>
     {
         var p = e.GetPosition(_grok);
         if (_grokPainter.Table.TryCellAt((float)p.X, (float)p.Y, out int r, out int c))
@@ -310,9 +323,9 @@ public partial class MainView : UserControl
             if (_rt.GrokEval != null) _rt.ToggleGrokCell(r, c);
             RefreshTunerSide();
         }
-    }
+    });
 
-    void OnTableDown(object? s, PointerPressedEventArgs e)
+    void OnTableDown(object? s, PointerPressedEventArgs e) => Safe(() =>
     {
         var p = e.GetPosition(_table);
         var pt = e.GetCurrentPoint(_table);
@@ -331,9 +344,9 @@ public partial class MainView : UserControl
             }
             RefreshTunerSide();
         }
-    }
+    });
 
-    void OnTableMove(object? s, PointerEventArgs e)
+    void OnTableMove(object? s, PointerEventArgs e) => Safe(() =>
     {
         var p = e.GetPosition(_table);
         if (_panning)
@@ -345,12 +358,12 @@ public partial class MainView : UserControl
         if (_dragStart is { } start && e.GetCurrentPoint(_table).Properties.IsLeftButtonPressed &&
             _rt.Table.TryCellAt((float)p.X, (float)p.Y, out int r, out int c))
             _rt.Table.View.Selection = new CellRange(start.Row0, start.Col0, r, c);
-    }
+    });
 
-    void OnWheel(object? s, PointerWheelEventArgs e)
+    void OnWheel(object? s, PointerWheelEventArgs e) => Safe(() =>
     {
         _rt.Table.View.Zoom = Math.Clamp(_rt.Table.View.Zoom * (e.Delta.Y > 0 ? 1.1f : 0.9f), 0.6f, 4f);
-    }
+    });
 
     void BuildSettings()
     {
@@ -379,18 +392,14 @@ public partial class MainView : UserControl
         }
     }
 
-    void RunWizard(IWizard w)
+    void RunWizard(IWizard w) => Safe(() =>
     {
         if (_rt.Settings == null) return;
         var answers = w.Questions(_rt.Vehicle, _rt.Settings).ToDictionary(q => q.Id, q => q.Default);
-        try
-        {
-            var plan = w.Plan(_rt.Vehicle, answers, _rt.Settings);
-            WizardCatalog.Apply(plan, _rt.Settings);
-            _status.Text = w.Title + " applied to unsaved working copy. Save from Auto Tuner or re-open settings after saving a new version.";
-        }
-        catch (Exception ex) { _status.Text = ex.Message; }
-    }
+        var plan = w.Plan(_rt.Vehicle, answers, _rt.Settings);
+        WizardCatalog.Apply(plan, _rt.Settings);
+        _status.Text = w.Title + " applied to unsaved working copy. Save from Auto Tuner or re-open settings after saving a new version.";
+    });
 
     TextBox? _target, _name, _rpm, _red, _shift, _map, _grokKey, _grokModel, _grokEndpoint, _grokCap;
     ComboBox? _theme;
@@ -407,32 +416,29 @@ public partial class MainView : UserControl
         _theme = new ComboBox { ItemsSource = new[] { "Night", "Daylight", "Auto" }, MinHeight = 48 };
         _setupBody.Children.Add(_theme);
         var save = new Button { Content = "Save vehicle", MinHeight = 48 };
-        save.Click += (_, _) =>
+        save.Click += (_, _) => Safe(() =>
         {
-            try
+            var v = _rt.Vehicle with
             {
-                var v = _rt.Vehicle with
-                {
-                    Name = _name!.Text ?? _rt.Vehicle.Name,
-                    Target = _target!.Text ?? "",
-                    RpmMax = double.Parse(_rpm!.Text ?? "8000"),
-                    Redline = double.Parse(_red!.Text ?? "7200"),
-                    ShiftStartRpm = double.Parse(_shift!.Text ?? "6400"),
-                    MapMaxKpa = double.Parse(_map!.Text ?? "250"),
-                    Theme = _theme!.SelectedItem as string ?? "Night"
-                };
-                _rt.SaveVehicle(v);
-                _status.Text = "Saved.";
-            }
-            catch (Exception ex) { _status.Text = ex.Message; }
-        };
+                Name = _name!.Text ?? _rt.Vehicle.Name,
+                Target = _target!.Text ?? "",
+                RpmMax = double.Parse(_rpm!.Text ?? "8000"),
+                Redline = double.Parse(_red!.Text ?? "7200"),
+                ShiftStartRpm = double.Parse(_shift!.Text ?? "6400"),
+                MapMaxKpa = double.Parse(_map!.Text ?? "250"),
+                Theme = _theme!.SelectedItem as string ?? "Night"
+            };
+            _rt.SaveVehicle(v);
+            _status.Text = "Saved.";
+            HideBanner();
+        });
         _setupBody.Children.Add(save);
         var demo = new Button { Content = "Start demo", MinHeight = 48 };
         demo.Click += OnDemo; _setupBody.Children.Add(demo);
         _setupBody.Children.Add(new TextBlock { Text = "Status appears on Auto Tuner after a run.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
         _setupBody.Children.Add(new TextBlock { Text = "Read-only: this app never sends write or burn commands. USB serial: /dev/ttyUSB* or /dev/ttyACM* or com:COM3@115200.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
         var logger = new Button { Content = "Open tooth / composite logger", MinHeight = 48 };
-        logger.Click += (_, _) => Show(AppPage.Logger); _setupBody.Children.Add(logger);
+        logger.Click += (_, _) => Safe(() => Show(AppPage.Logger)); _setupBody.Children.Add(logger);
 
         _setupBody.Children.Add(new TextBlock { Text = "AI / Grok settings", FontSize = 18, FontWeight = FontWeight.Bold, Foreground = Brushes.White, Margin = new(0, 12, 0, 0) });
         _setupBody.Children.Add(new TextBlock { Text = "The API key is saved only on this computer. It is never written into source or a tune file. Demo mode runs a local mock review with no network.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap });
@@ -443,37 +449,25 @@ public partial class MainView : UserControl
         _grokDemo = new CheckBox { Content = "Demo / mock evaluation (no API key needed)", MinHeight = 48, Foreground = Brushes.White };
         _setupBody.Children.Add(_grokDemo);
         var saveGrok = new Button { Content = "Save Grok settings", MinHeight = 48 };
-        saveGrok.Click += (_, _) =>
+        saveGrok.Click += (_, _) => Safe(() =>
         {
-            try
-            {
-                _rt.SaveGrokSettings(ReadGrokForm());
-                _grokKey!.Text = "";
-                RefreshSetup();
-                PaintGrokStatus("Saved. Click Test Grok settings to ping xAI or confirm demo mode.", error: false);
-            }
-            catch (Exception ex)
-            {
-                CrashLog.Write("SaveGrok", ex);
-                PaintGrokStatus(CrashLog.UserMessage(ex), error: true);
-            }
-        };
+            _rt.SaveGrokSettings(ReadGrokForm());
+            _grokKey!.Text = "";
+            RefreshSetup();
+            PaintGrokStatus("Saved. Click Test Grok settings to ping xAI or confirm demo mode.", error: false);
+            HideBanner();
+        });
         _setupBody.Children.Add(saveGrok);
         _testGrokBtn = new Button { Content = "Test Grok settings", MinHeight = 48 };
         _testGrokBtn.Click += async (_, _) =>
         {
-            try
+            await SafeAsync(async () =>
             {
                 PaintGrokStatus("Testing Grok…", error: false, busy: true);
                 var form = ReadGrokForm();
                 var text = await _rt.TestGrokSettingsAsync(form);
                 PaintGrokStatus(text, error: _rt.GrokStatusIsError);
-            }
-            catch (Exception ex)
-            {
-                CrashLog.Write("TestGrok", ex);
-                PaintGrokStatus("Grok test failed: " + CrashLog.UserMessage(ex), error: true);
-            }
+            });
         };
         _setupBody.Children.Add(_testGrokBtn);
         _grokStatus = new TextBlock { Foreground = Brush("#F3F6FB"), TextWrapping = TextWrapping.Wrap, MinHeight = 48 };
@@ -501,15 +495,14 @@ public partial class MainView : UserControl
         void B(string label, Action a)
         {
             var b = new Button { Content = label, MinHeight = 48, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-            b.Click += (_, _) => { try { a(); RefreshLoggerSide(); _logger.InvalidateVisual(); } catch (Exception ex) { _status.Text = ex.Message; } };
+            b.Click += (_, _) => Safe(() => { a(); RefreshLoggerSide(); _logger.InvalidateVisual(); HideBanner(); });
             _loggerSide.Children.Add(b);
         }
         B("Start demo capture", () => _rt.CaptureDemoLogs());
         var live = new Button { Content = "Start live capture", MinHeight = 48, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
         live.Click += async (_, _) =>
         {
-            try { await _rt.CaptureLiveLogsAsync(); RefreshLoggerSide(); _logger.InvalidateVisual(); }
-            catch (Exception ex) { _status.Text = ex.Message; }
+            await SafeAsync(async () => { await _rt.CaptureLiveLogsAsync(); RefreshLoggerSide(); _logger.InvalidateVisual(); });
         };
         _loggerSide.Children.Add(live);
         B("Tooth logger", () => _rt.SetLoggerMode(TriggerViewMode.Tooth));
@@ -554,5 +547,33 @@ public partial class MainView : UserControl
             PaintGrokStatus(GrokSettingsStore.StatusText(g), error: false);
         else PaintGrokStatus();
         if (_grokKey != null) _grokKey.Watermark = string.IsNullOrWhiteSpace(g.ApiKey) ? "xAI API key (leave blank to keep / use XAI_API_KEY)" : "API key saved locally — paste to replace";
+    }
+
+    void Safe(Action action)
+    {
+        try { action(); }
+        catch (Exception ex)
+        {
+            CrashLog.Write("MainView", ex);
+            var msg = CrashLog.UserMessage(ex);
+            _status.Text = msg;
+            _loggerStatus.Text = msg;
+            _rt.ReportError(msg);
+            ShowBanner(msg);
+        }
+    }
+
+    async Task SafeAsync(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception ex)
+        {
+            CrashLog.Write("MainView", ex);
+            var msg = CrashLog.UserMessage(ex);
+            _status.Text = msg;
+            _loggerStatus.Text = msg;
+            _rt.ReportError(msg);
+            ShowBanner(msg);
+        }
     }
 }

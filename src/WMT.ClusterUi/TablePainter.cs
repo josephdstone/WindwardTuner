@@ -25,7 +25,7 @@ public sealed class TablePainter
     public bool TryCellAt(float x, float y, out int row, out int col)
     {
         row = col = 0;
-        var t = View.Table; if (t == null || _cw <= 0) return false;
+        var t = View.Table; if (t == null || _cw <= 0 || _ch <= 0 || t.Cols <= 0 || t.Rows <= 0) return false;
         if (x < _grid.X || y < _grid.Y || x > _grid.Right || y > _grid.Bottom) return false;
         col = Math.Clamp((int)((x - _grid.X) / _cw), 0, t.Cols - 1);
         row = Math.Clamp(t.Rows - 1 - (int)((y - _grid.Y) / _ch), 0, t.Rows - 1);
@@ -37,14 +37,15 @@ public sealed class TablePainter
         var th = Theme;
         using (var bg = new SKPaint { Color = th.Bg0 }) canvas.DrawRect(0, 0, width, height, bg);
         var t = View.Table;
-        if (t == null)
+        if (t == null || t.Cols <= 0 || t.Rows <= 0 || t.Z.Length < t.Cols * t.Rows)
         {
             using var msg = new SKPaint { Color = th.TextDim, TextSize = 18, IsAntialias = true, Typeface = SKTypeface.FromFamilyName("Inter") ?? SKTypeface.Default, TextAlign = SKTextAlign.Center };
             canvas.DrawText("Import an INI and tune in Setup to open the VE workshop.", width / 2f, height / 2f, msg);
             return;
         }
         float pad = 12, axisL = 44, axisB = 24, titleH = 28;
-        _grid = new Box(pad + axisL + View.PanX, pad + titleH + View.PanY, (width - 2 * pad - axisL) * View.Zoom, (height - 2 * pad - titleH - axisB) * View.Zoom);
+        float zoom = View.Zoom <= 0 ? 1 : View.Zoom;
+        _grid = new Box(pad + axisL + View.PanX, pad + titleH + View.PanY, Math.Max(1, (width - 2 * pad - axisL) * zoom), Math.Max(1, (height - 2 * pad - titleH - axisB) * zoom));
         _cw = _grid.W / t.Cols; _ch = _grid.H / t.Rows;
         using var fill = new SKPaint { IsAntialias = true };
         using var stroke = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };

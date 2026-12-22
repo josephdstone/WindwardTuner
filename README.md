@@ -40,6 +40,8 @@ Download the `wmt-cluster-win-x64` artifact from GitHub Actions, unzip it, and r
 
 USB serial on Windows: put `com:COM3@115200` (or your COM port) in Setup → Adapter, then Connect. Demo still works with `demo`.
 
+If a click hits a recoverable error, the app stays open and shows the message in the status banner. Full exception details are appended to `%LocalAppData%\WindwardTuner\crash.log`.
+
 ## Cluster v2
 
 - **Drive**: full-screen, 16-segment shift bar, RPM hero, AFR vs target, six configurable slots (MAP, coolant, oil, fuel, MAT, battery by default). Missing channels show `—`.

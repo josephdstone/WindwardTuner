@@ -31,6 +31,7 @@ public sealed class ClusterRuntime
     CancellationTokenSource? _cts;
     Task? _run;
     bool _demo;
+    GrokSettings? _pendingGrok;
     LinkBadge _badge = new(LinkKind.Offline, "OFFLINE");
     double _t0 = Environment.TickCount64 / 1000.0;
     public object Sync => _gate;
@@ -41,6 +42,8 @@ public sealed class ClusterRuntime
     public AppPage Page { get; set; } = AppPage.Drive;
     public string? LastMessage { get; private set; }
     public bool Running => _cts != null;
+    /// <summary>True while simulated ECU telemetry is streaming. Independent of Grok mock evaluation.</summary>
+    public bool DemoRunning => Running && _demo;
     public event Action? Changed;
 
     public ClusterRuntime() : this(null, null, null) { }
@@ -150,7 +153,7 @@ public sealed class ClusterRuntime
         }
         finally
         {
-            _cts = null; _run = null;
+            _cts = null; _run = null; _demo = false;
             RaiseChanged();
         }
     }
@@ -158,6 +161,16 @@ public sealed class ClusterRuntime
     public void Stop()
     {
         try { _cts?.Cancel(); }
+        catch (Exception ex) { Report(ex, "Stop failed."); }
+    }
+
+    /// <summary>Cancel the current session and wait until the UI is idle so Demo can be toggled off cleanly.</summary>
+    public async Task StopAsync()
+    {
+        Stop();
+        var run = _run;
+        if (run == null) return;
+        try { await run; }
         catch (Exception ex) { Report(ex, "Stop failed."); }
     }
 
@@ -206,7 +219,8 @@ public sealed class ClusterRuntime
     public HashSet<(int R, int C)> Accepted { get; } = [];
     public GrokTuneEvaluation? GrokEval => _grok.Evaluation;
     public HashSet<(int R, int C)> GrokAccepted { get; } = [];
-    public GrokSettings GrokSettings => _grokStore.Load();
+    /// <summary>Unsaved Setup form values if the user has edited them; otherwise the on-disk settings.</summary>
+    public GrokSettings GrokSettings => _pendingGrok ?? _grokStore.Load();
     public bool GrokBusy => _grok.Busy;
     public string GrokStatus => _grok.Status;
     public bool GrokStatusIsError => _grok.StatusIsError;
@@ -296,9 +310,11 @@ public sealed class ClusterRuntime
         _grok.ClearEvaluation(); GrokAccepted.Clear();
     }
 
-    public async Task EvaluateWithGrokAsync()
+    public async Task EvaluateWithGrokAsync(GrokSettings? form = null)
     {
-        var settings = GrokSettingsStore.Normalize(_grokStore.Load());
+        // ECU demo telemetry must never force mock Grok. Live xAI is used whenever mock is off and a key is present.
+        var settings = GrokSettingsStore.Normalize(form ?? GrokSettings);
+        if (form != null) _pendingGrok = settings;
         GrokEvalRequest? request = Editor != null && Analysis != null
             ? new(Vehicle, Editor.Table, Analysis, settings.MaxChangePercent)
             : null;
@@ -333,9 +349,19 @@ public sealed class ClusterRuntime
     {
         var normalized = GrokSettingsStore.Normalize(settings);
         _grokStore.Save(normalized);
+        _pendingGrok = normalized;
         LastMessage = "Saved. " + GrokSettingsStore.StatusText(normalized);
         _grok.SetStatus(LastMessage);
         RaiseChanged();
+    }
+
+    /// <summary>Apply Setup form values immediately so Test and Evaluate honour mock ON/OFF without a restart.</summary>
+    public GrokSettings ApplyGrokForm(string? apiKey, string? model, string? endpoint, string? cap, bool demoMode)
+    {
+        _pendingGrok = GrokSettingsFromForm(apiKey, model, endpoint, cap, demoMode);
+        _grok.SetStatus(GrokSettingsStore.StatusText(_pendingGrok), error: false);
+        RaiseChanged();
+        return _pendingGrok;
     }
 
     /// <summary>Merge Setup form fields with saved settings. A blank key keeps the saved key or XAI_API_KEY.</summary>
@@ -354,7 +380,8 @@ public sealed class ClusterRuntime
 
     public async Task<string> TestGrokSettingsAsync(GrokSettings? form = null)
     {
-        var s = GrokSettingsStore.Normalize(form ?? _grokStore.Load());
+        var s = GrokSettingsStore.Normalize(form ?? GrokSettings);
+        if (form != null) _pendingGrok = s;
         RaiseChanged();
         var result = await _grok.TestAsync(s);
         LastMessage = result.Status;

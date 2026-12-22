@@ -24,14 +24,14 @@ public static class GrokConnectionTest
         if (settings.DemoMode)
         {
             return new(true,
-                "Demo / mock evaluation is on. No network call was made. Turn Demo off and save a key to test the live xAI API.",
+                "GROK MOCK ON. No network call was made. Turn mock OFF and save a key to test the live xAI API. ECU Demo does not block a live ping.",
                 model, 0, true, "pong");
         }
 
         var key = GrokSettingsStore.ResolveApiKey(settings);
         if (key.Length == 0)
         {
-            return Fail(model, "No API key. Paste one in Setup, set XAI_API_KEY, or turn Demo / mock evaluation on.");
+            return Fail(model, "No API key. Paste one in Setup, set XAI_API_KEY, or turn Grok mock evaluation ON.");
         }
 
         var sw = Stopwatch.StartNew();

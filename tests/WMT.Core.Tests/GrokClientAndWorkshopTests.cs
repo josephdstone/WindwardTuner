@@ -233,8 +233,9 @@ public class GrokClientAndWorkshopTests
             Assert.Equal("live-key", store.Load().ApiKey);
 
             client.Reply = """{"summary":"live review","warnings":[],"adjustments":[]}""";
-            // Live ping already ran while ECU Demo was streaming. Collect enough rows, then stop so Windows can close the .msl.
-            await WaitUntil(() => LogHasRows(rt.LastLogPath), TimeSpan.FromSeconds(12));
+            // Live ping already ran while ECU Demo was streaming. Let the logger collect rows, then close the file before reading it on Windows.
+            await WaitUntil(() => rt.LastLogPath != null, TimeSpan.FromSeconds(8));
+            await Task.Delay(2000);
             Assert.True(rt.DemoRunning);
             await rt.StopAsync();
             await run;
@@ -338,8 +339,15 @@ public class GrokClientAndWorkshopTests
     static bool LogHasRows(string? path)
     {
         if (path == null || !File.Exists(path)) return false;
-        try { return LogData.Load(path).Rows > 20; }
-        catch (Exception ex) when (ex is IOException or InvalidDataException) { return false; }
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var sr = new StreamReader(fs);
+            int lines = 0;
+            while (sr.ReadLine() != null) lines++;
+            return lines > 24;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return false; }
     }
 
     static GrokEvalRequest Req()

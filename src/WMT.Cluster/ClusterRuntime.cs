@@ -21,9 +21,9 @@ public sealed class ClusterRuntime
 {
     readonly VehicleStore _store;
     readonly TuneLibrary _lib;
-    readonly GrokSettingsStore _grokStore = new();
+    readonly GrokSettingsStore _grokStore;
     readonly EcuController _controller = new(new DesktopTransportFactory());
-    readonly IGrokTuneEvaluator _grok = new GrokTuneEvaluator(new XaiChatClient());
+    readonly GrokWorkshop _grok;
     readonly SampleHistory _history = new(180);
     readonly ClusterTrace _trace = new();
     readonly SampleThrottle _ui = new(TimeSpan.FromMilliseconds(16)); // ~60 Hz redraw budget; traces still take every sample
@@ -43,10 +43,15 @@ public sealed class ClusterRuntime
     public bool Running => _cts != null;
     public event Action? Changed;
 
-    public ClusterRuntime()
+    public ClusterRuntime() : this(null, null, null) { }
+
+    /// <summary>Test hook: inject a temp settings store and a fake xAI client. Production uses the default ctor.</summary>
+    public ClusterRuntime(GrokSettingsStore? grokStore, IGrokChatClient? grokClient, string? vehicleRoot)
     {
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindwardTuner", "vehicles");
+        var root = vehicleRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindwardTuner", "vehicles");
         _store = new VehicleStore(root);
+        _grokStore = grokStore ?? new GrokSettingsStore();
+        _grok = new GrokWorkshop(grokClient ?? new XaiChatClient());
         _lib = new TuneLibrary(_store);
         _controller.StateChanged += (s, m) =>
         {
@@ -64,6 +69,7 @@ public sealed class ClusterRuntime
         };
         ApplyBlank();
         ApplyTheme();
+        _grok.Changed += RaiseChanged;
     }
 
     public VehicleProfile Vehicle => _store.Active;
@@ -198,9 +204,13 @@ public sealed class ClusterRuntime
     public EcuDefinition? Ecu { get; private set; }
     public VeTuneResult? Analysis { get; private set; }
     public HashSet<(int R, int C)> Accepted { get; } = [];
-    public GrokTuneEvaluation? GrokEval { get; private set; }
+    public GrokTuneEvaluation? GrokEval => _grok.Evaluation;
     public HashSet<(int R, int C)> GrokAccepted { get; } = [];
     public GrokSettings GrokSettings => _grokStore.Load();
+    public bool GrokBusy => _grok.Busy;
+    public string GrokStatus => _grok.Status;
+    public bool GrokStatusIsError => _grok.StatusIsError;
+    public GrokConnectionTestResult? LastGrokTest => _grok.LastTest;
     public ToothLogCapture? ToothCapture { get; private set; }
     public TriggerLogCapture? TriggerCapture { get; private set; }
     public CompositeLogCapture? CompositeCapture { get; private set; }
@@ -242,6 +252,7 @@ public sealed class ClusterRuntime
         for (int r = 0; r < 16; r++) for (int c = 0; c < 16; c++) z[r * 16 + c] = Math.Round(28 + r * 2.9 + 22 * Math.Exp(-Math.Pow((c - 9) / 4.5, 2)), 1);
         var tbl = new TuneTable { Def = new("veTable1Tbl", "Fuel VE Table 1 (demo)", "frpm_table1", "rpm", "fmap_table1", "fuelload", "veTable1", null, null), XBins = rpmBins, YBins = loadBins, Z = z, Digits = 1, Min = 0, Max = 400, Units = "%" };
         Editor = new TableEditor(tbl);
+        Ecu = DemoDefinition.Load(Vehicle.Celsius);
         Table.View.Table = Editor.Table;
         Table.View.Selection = CellRange.One(5, 5);
     }
@@ -256,22 +267,23 @@ public sealed class ClusterRuntime
         Table.View.Selection = CellRange.One(0, 0);
         Table.View.Evidence = null;
         Analysis = null; Accepted.Clear();
-        GrokEval = null; GrokAccepted.Clear();
+        _grok.ClearEvaluation(); GrokAccepted.Clear();
     }
 
     public void AnalyseLogs(IEnumerable<string> paths, VeTuneOptions? opt = null)
     {
         if (Editor == null) throw new InvalidOperationException("Load a VE table first.");
-        Ecu ??= DemoDefinition.Load(Vehicle.Celsius);
+        Ecu ??= HasIni ? EcuDefinition.Load(IniPath, Vehicle.Celsius, Vehicle.Oxygen) : DemoDefinition.Load(Vehicle.Celsius);
         var logs = paths.Select(p => (LogData.Load(p), Ecu, Vehicle.Celsius));
         Analysis = VeTuneEngine.AnalyzeLogs(Editor.Table, logs, opt);
+        LastMessage = $"{Analysis.Used}/{Analysis.Total} samples used. Review proposed cells, then Evaluate with Grok.";
         Table.View.Evidence = Analysis.Cells;
         Table.View.ShowCoverage = true;
         Accepted.Clear();
         foreach (var c in Analysis.Cells.Where(c => c.Confidence >= Confidence.Medium)) Accepted.Add((c.Row, c.Col));
         Table.View.Accepted.Clear();
         foreach (var a in Accepted) Table.View.Accepted.Add(a);
-        GrokEval = null; GrokAccepted.Clear();
+        _grok.ClearEvaluation(); GrokAccepted.Clear();
     }
 
     public void ApplyAccepted()
@@ -281,18 +293,20 @@ public sealed class ClusterRuntime
         Table.View.Table = Editor.Table;
         Table.View.ShowCoverage = false;
         Table.View.Evidence = null;
-        GrokEval = null; GrokAccepted.Clear();
+        _grok.ClearEvaluation(); GrokAccepted.Clear();
     }
 
     public async Task EvaluateWithGrokAsync()
     {
-        if (Editor == null || Analysis == null) throw new InvalidOperationException("Analyse a drive log first.");
-        var settings = _grokStore.Load() with { MaxChangePercent = _grokStore.Load().MaxChangePercent };
-        GrokEval = await _grok.EvaluateAsync(new(Vehicle, Editor.Table, Analysis, settings.MaxChangePercent), settings);
-        LastMessage = GrokEval.Status;
+        var settings = GrokSettingsStore.Normalize(_grokStore.Load());
+        GrokEvalRequest? request = Editor != null && Analysis != null
+            ? new(Vehicle, Editor.Table, Analysis, settings.MaxChangePercent)
+            : null;
+        var eval = await _grok.EvaluateAsync(request, settings);
+        LastMessage = eval.Status;
         GrokAccepted.Clear();
-        if (GrokEval.Ok)
-            foreach (var a in GrokEval.Adjustments.Where(a => a.Action != GrokCellAction.Reject))
+        if (eval.Ok)
+            foreach (var a in eval.Adjustments.Where(a => a.Action != GrokCellAction.Reject))
                 GrokAccepted.Add((a.Row, a.Col));
         RaiseChanged();
     }
@@ -317,17 +331,43 @@ public sealed class ClusterRuntime
 
     public void SaveGrokSettings(GrokSettings settings)
     {
-        _grokStore.Save(settings);
-        LastMessage = GrokSettingsStore.StatusText(settings);
+        var normalized = GrokSettingsStore.Normalize(settings);
+        _grokStore.Save(normalized);
+        LastMessage = "Saved. " + GrokSettingsStore.StatusText(normalized);
+        _grok.SetStatus(LastMessage);
         RaiseChanged();
     }
 
-    public string TestGrokSettings()
+    /// <summary>Merge Setup form fields with saved settings. A blank key keeps the saved key or XAI_API_KEY.</summary>
+    public GrokSettings GrokSettingsFromForm(string? apiKey, string? model, string? endpoint, string? cap, bool demoMode)
     {
-        var s = _grokStore.Load();
-        LastMessage = GrokSettingsStore.StatusText(s);
+        var cur = _grokStore.Load();
+        return GrokSettingsStore.Normalize(cur with
+        {
+            ApiKey = string.IsNullOrWhiteSpace(apiKey) ? cur.ApiKey : apiKey.Trim(),
+            Model = string.IsNullOrWhiteSpace(model) ? GrokSettingsStore.DefaultModel : model.Trim(),
+            Endpoint = string.IsNullOrWhiteSpace(endpoint) ? GrokSettingsStore.DefaultEndpoint : endpoint.Trim(),
+            MaxChangePercent = double.TryParse(cap, out var parsed) ? parsed : cur.MaxChangePercent,
+            DemoMode = demoMode
+        });
+    }
+
+    public async Task<string> TestGrokSettingsAsync(GrokSettings? form = null)
+    {
+        var s = GrokSettingsStore.Normalize(form ?? _grokStore.Load());
         RaiseChanged();
-        return LastMessage;
+        var result = await _grok.TestAsync(s);
+        LastMessage = result.Status;
+        RaiseChanged();
+        return string.IsNullOrWhiteSpace(LastMessage) ? "Grok test finished with no details." : LastMessage;
+    }
+
+    public string TestGrokSettings() => TestGrokSettingsAsync().GetAwaiter().GetResult();
+
+    public void ReportError(string message)
+    {
+        LastMessage = string.IsNullOrWhiteSpace(message) ? "Something went wrong." : message;
+        RaiseChanged();
     }
 
     public void CaptureDemoLogs(bool syncLoss = true)

@@ -1,10 +1,12 @@
 using System.Text;
+using WMT.Core.Tuning;
 
 namespace WMT.Core.Diagnostics;
 
 /// <summary>
 /// Appends crash and recovered-error reports under the OS app-data folder
 /// (<c>%LocalAppData%/WindwardTuner/crash.log</c> on Windows). Never throws to callers.
+/// API keys and bearer tokens are stripped before anything is written.
 /// </summary>
 public static class CrashLog
 {
@@ -42,8 +44,8 @@ public static class CrashLog
             var sb = new StringBuilder();
             sb.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"));
             sb.Append(" [").Append(source).Append("] ");
-            if (!string.IsNullOrWhiteSpace(message)) sb.Append(message).Append(' ');
-            if (ex != null) sb.Append(ex);
+            if (!string.IsNullOrWhiteSpace(message)) sb.Append(GrokSecrets.Redact(message)).Append(' ');
+            if (ex != null) sb.Append(GrokSecrets.Redact(ex.ToString()));
             else sb.Append("(no exception)");
             sb.AppendLine();
             sb.AppendLine(new string('-', 72));
@@ -56,5 +58,5 @@ public static class CrashLog
     }
 
     public static string UserMessage(Exception ex) =>
-        string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+        GrokSecrets.Redact(string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message);
 }

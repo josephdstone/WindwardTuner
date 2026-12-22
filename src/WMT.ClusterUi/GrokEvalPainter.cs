@@ -8,6 +8,8 @@ public sealed class GrokEvalView
     public TuneTable? Table { get; set; }
     public VeTuneResult? Analysis { get; set; }
     public GrokTuneEvaluation? Evaluation { get; set; }
+    public bool Busy { get; set; }
+    public string? BusyText { get; set; }
     public HashSet<(int R, int C)> Accepted { get; } = [];
 }
 
@@ -44,15 +46,30 @@ public sealed class GrokEvalPainter
         using var warn = Paint(th.Warn, 12, true);
         float x = width - side + 20, y = 32;
         canvas.DrawText("Grok AI VE evaluation", x, y, title); y += 22;
+        if (View.Busy)
+        {
+            using var busy = Paint(th.Warn, 13, true);
+            canvas.DrawText("GROK · WORKING", x, y, busy); y += 18;
+            y = Wrap(canvas, string.IsNullOrWhiteSpace(View.BusyText) ? "Evaluating with Grok…" : View.BusyText, x, y, side - 40, dim);
+            return;
+        }
         var ev = View.Evaluation;
         if (ev == null)
         {
             canvas.DrawText("Run Analyse, then Evaluate with Grok.", x, y, dim);
             return;
         }
+        if (!ev.Ok && string.IsNullOrWhiteSpace(ev.Status) && string.IsNullOrWhiteSpace(ev.Summary))
+        {
+            using var bad = Paint(th.Danger, 12, true);
+            canvas.DrawText("GROK UNAVAILABLE", x, y, bad); y += 18;
+            canvas.DrawText("Grok returned no details. Check Setup → Test Grok settings.", x, y, dim);
+            return;
+        }
         using var status = Paint(ev.Ok ? th.Ok : th.Danger, 12, true);
         canvas.DrawText(ev.UsedMock ? "DEMO · MOCK GROK" : (ev.Ok ? "GROK REVIEW" : "GROK UNAVAILABLE"), x, y, status); y += 18;
         y = Wrap(canvas, ev.Status, x, y, side - 40, dim) + 8;
+        if (!ev.Ok) return;
         y = Wrap(canvas, ev.Summary, x, y, side - 40, body) + 10;
         canvas.DrawText("Warnings", x, y, warn); y += 16;
         foreach (var w in ev.Warnings.Take(5))

@@ -16,8 +16,10 @@ public class ClusterRuntimeCrashTests
         var missing = Path.Combine(Path.GetTempPath(), "wmt-missing-" + Guid.NewGuid().ToString("N") + ".msl");
         Assert.ThrowsAny<Exception>(() => rt.AnalyseLogs([missing]));
 
-        var grok = Assert.Throws<InvalidOperationException>(() => rt.EvaluateWithGrokAsync().GetAwaiter().GetResult());
-        Assert.Contains("Analyse", grok.Message, StringComparison.OrdinalIgnoreCase);
+        rt.EvaluateWithGrokAsync().GetAwaiter().GetResult();
+        Assert.NotNull(rt.GrokEval);
+        Assert.False(rt.GrokEval!.Ok);
+        Assert.Contains("Analyse", rt.GrokEval.Status, StringComparison.OrdinalIgnoreCase);
 
         var save = Assert.Throws<InvalidOperationException>(() => rt.SaveTuneCopy());
         Assert.Contains("Import", save.Message, StringComparison.OrdinalIgnoreCase);

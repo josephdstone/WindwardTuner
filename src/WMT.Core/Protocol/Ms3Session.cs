@@ -134,6 +134,23 @@ public sealed class Ms3Session(IEcuTransport transport, EcuDefinition def, byte 
         catch (TimeoutException) { return null; }
     }
 
+    /// <summary>
+    /// Read an MS3 diagnostic logger page (0xf0–0xf3 and the other high-speed tables). Read-only: only 'r' is sent.
+    /// Tooth/composite start sequencing is not listed in the 1.6.1 INI LoggerDefinition and needs on-car verification.
+    /// </summary>
+    public async Task<byte[]> ReadLoggerPageAsync(byte table, int size = 1024, int chunk = 256, CancellationToken ct = default)
+    {
+        if (table < 0xf0) throw new ArgumentOutOfRangeException(nameof(table), "Diagnostic logger tables start at 0xf0.");
+        var template = $"r\\$tsCanId\\x{table:x2}%2o%2c";
+        var page = new byte[size];
+        for (int off = 0; off < size; off += chunk)
+        {
+            int n = Math.Min(chunk, size - off);
+            (await RequestAsync(template, off, n, ct)).CopyTo(page, off);
+        }
+        return page;
+    }
+
     async Task<byte[]> RequestAsync(string template, int offset, int count, CancellationToken ct, string? pageId = null)
     {
         var cmd = CommandTemplate.Build(template, canId, offset, count, pageId);

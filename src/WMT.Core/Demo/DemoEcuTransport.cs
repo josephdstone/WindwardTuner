@@ -35,6 +35,7 @@ public sealed class DemoEcuTransport(EcuDefinition def, TimeSpan? requestDelay =
             0x0f => Pad(def.Signature, n),
             0x0e => Pad(DemoVersion, n),
             0x07 when off + n <= def.RealtimeBlockSize => BuildBlock().AsSpan(off, n).ToArray(),
+            0xf0 or 0xf1 or 0xf2 or 0xf3 when off + n <= WMT.Core.Logging.ToothCompositeDecoder.PageSize => LoggerPage(c[2]).AsSpan(off, n).ToArray(),
             _ => null
         };
         if (resp == null) return;
@@ -55,6 +56,17 @@ public sealed class DemoEcuTransport(EcuDefinition def, TimeSpan? requestDelay =
         S("fuelload", s.FuelLoad); S("oilPressure", s.OilKpa); S("fuelPressure", s.FuelKpa); S("knk_rtd", s.KnockDeg);
         S("dutyCycle1", s.DutyPct); S("gear", s.Gear); S("warmupEnrich", s.CltC < 70 ? 140 : 100); S("accelEnrich", 0); S("gammaEnrich", 100);
         return b;
+    }
+
+    static byte[] LoggerPage(byte table)
+    {
+        return table switch
+        {
+            0xf0 => WMT.Core.Logging.ToothCompositeDecoder.EncodeTooth(WMT.Core.Logging.FakeTriggerLog.Tooth(syncLoss: true).Frames),
+            0xf1 => WMT.Core.Logging.ToothCompositeDecoder.EncodeTooth(WMT.Core.Logging.FakeTriggerLog.Tooth().Frames),
+            0xf2 => WMT.Core.Logging.ToothCompositeDecoder.EncodeComposite(WMT.Core.Logging.FakeTriggerLog.Composite(syncLoss: false).Frames),
+            _ => WMT.Core.Logging.ToothCompositeDecoder.EncodeComposite(WMT.Core.Logging.FakeTriggerLog.Composite(syncLoss: true).Frames)
+        };
     }
 
     static byte[] Pad(string s, int n) { var b = new byte[n]; Encoding.ASCII.GetBytes(s).AsSpan(0, Math.Min(n, s.Length)).CopyTo(b); return b; }

@@ -32,7 +32,13 @@ bash scripts/pi-run.sh --fbdev      # legacy /dev/fb0
 
 The Pi app talks to `WMT.Core` in-process (no IPC). Serial targets: `serial:/dev/ttyUSB0`, `serial:/dev/ttyACM0`. Demo: `demo`.
 
-CI publishes `wmt-cluster-linux-arm64`.
+CI publishes `wmt-cluster-linux-arm64` and `wmt-cluster-win-x64`.
+
+## Windows desktop
+
+Download the `wmt-cluster-win-x64` artifact from GitHub Actions, unzip it, and run `WMT.Cluster.exe`. No .NET SDK is required for that self-contained build.
+
+USB serial on Windows: put `com:COM3@115200` (or your COM port) in Setup → Adapter, then Connect. Demo still works with `demo`.
 
 ## Cluster v2
 
@@ -45,6 +51,18 @@ Preview PNGs: `dotnet run --project src/WMT.Cluster -- --preview preview`
 ## Guided VE workshop
 
 `VeTuneEngine` filters cold / cranking / transient / WUE / accel / ASE / fuel cut / EGO saturated / high duty, reports a reject histogram, grades confidence from weight, occupancy, stddev and neighbour agreement, and caps a pass at ±15%. The workshop never bulk-applies: accept cells, review, save a **new** `.msq`. Originals are never overwritten. Nothing is written to the ECU.
+
+### Grok AI evaluator
+
+After Analyse, **Evaluate with Grok** sends a compact review payload (vehicle, VE table, proposals, reject histogram, anomalies) to xAI Chat Completions (`https://api.x.ai/v1/chat/completions`, default model `grok-4`). Grok returns JSON with a summary, warnings, and per-cell approve / adjust / reject. Every adjusted value is clamped to the INI min/max **and** the per-pass cap (default ±15%). You toggle cells, apply to the working copy, and save a new `.msq`. The ECU is never written.
+
+Setup → **AI / Grok settings**: password box for the API key (saved locally), model id, optional custom endpoint, Test, and **Demo / mock evaluation** so the full review UI works before a key is pasted. Alternatively set the `XAI_API_KEY` environment variable. The key is never stored in source.
+
+## Tooth / Composite logger
+
+Setup or the **Logger** tab opens the read-only MS3 diagnostic logger: tooth bar chart (missing tooth is the tall bar), composite crank/cam/sync waveforms, zoom/pan, sync-loss badge, and MegaLogViewer-compatible CSV export (`ToothTime,Time` and `PriLevel,SecLevel,Trigger,Sync,ToothTime,Time`).
+
+Demo capture simulates a 36-1 crank, cam pulse, and optional sync-loss with no ECU. Live capture reads tables `0xf0`–`0xf3` with the existing `r` command. The MS3 1.6.1 INI lists MAP/MAF/Engine loggers; tooth/composite start sequencing is built into TunerStudio and still needs on-car verification. Live dash and tune-read sessions stay `r`/`k` only.
 
 ## Safety
 

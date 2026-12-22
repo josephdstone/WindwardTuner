@@ -1,0 +1,8 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="WMT.Cluster.MainWindow"
+        Title="Windward Cluster"
+        Width="1280" Height="800"
+        MinWidth="800" MinHeight="480"
+        Background="#090C12">
+</Window>

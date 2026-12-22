@@ -5,17 +5,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]   # the engine must behave identically on every desktop OS
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
-      - run: dotnet test tests/WMT.Core.Tests --configuration Release   # no hardware, no network services, no accounts
+      - run: dotnet test tests/WMT.Core.Tests --configuration Release
       - run: dotnet build src/WMT.Transports.Serial --configuration Release
+      - run: dotnet build src/WMT.ClusterUi --configuration Release
+      - run: dotnet build src/WMT.Cluster --configuration Release
+
+  pi-linux-arm64:
+    runs-on: ubuntu-latest
+    needs: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - run: dotnet publish src/WMT.Cluster -c Release -r linux-arm64 --self-contained true -o publish/pi-linux-arm64
+      - uses: actions/upload-artifact@v4
+        with: { name: wmt-cluster-linux-arm64, path: publish/pi-linux-arm64 }
 
   android:
-    # Builds an installable Android .apk (sideload) and uploads it as a workflow artifact.
     runs-on: ubuntu-latest
     needs: core
     steps:
@@ -35,7 +47,6 @@ jobs:
         with: { name: wmt-android-apk, path: "src/WMT.App/bin/Release/net8.0-android/publish/*-Signed.apk" }
 
   ios-compile:
-    # Compile check only (simulator build, no signing; if it complains about the Xcode version, that is the next thing to fix). Catches C#/XAML errors in the iOS target; it does not produce an installable iPhone app.
     runs-on: macos-latest
     needs: core
     steps:

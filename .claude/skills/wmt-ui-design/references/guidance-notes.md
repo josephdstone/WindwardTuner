@@ -6,3 +6,9 @@ Searched Apple, Material and Windows guidance. Findings and limits:
 - Material 3 Expressive: search results were mostly Wear OS pages, so the phone-specific latest guidance was NOT confirmed.
 - Windows Fluent: Segoe UI Variable, Mica/Acrylic guidance found.
 Re-check all three at the start of each UI task and append dated notes with source URLs below.
+
+## 2026-12-22 — Pi cluster redo
+- Apple HIG Materials (Liquid Glass), updated 30 Sep 2026: https://developer.apple.com/design/human-interface-guidelines/materials — glass stays on navigation chrome, never behind live numbers.
+- Material 3 Expressive usability: https://m3.material.io/foundations/usability/applying-m-3-expressive — one hero, scale and placement, avoid many equal tiles.
+- Windows Fluent typography / Mica: https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography and https://learn.microsoft.com/en-us/windows/apps/design/style/mica — chrome only.
+- Avalonia embedded Linux DRM: https://docs.avaloniaui.net/docs/platform-specific-guides/embedded-linux — prefer DRM/KMS over fbdev for tear-free kiosk.

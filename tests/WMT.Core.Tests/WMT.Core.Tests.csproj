@@ -15,5 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\WMT.Core\WMT.Core.csproj" />
     <ProjectReference Include="..\..\src\WMT.Ui\WMT.Ui.csproj" />
+    <ProjectReference Include="..\..\src\WMT.ClusterUi\WMT.ClusterUi.csproj" />
   </ItemGroup>
 </Project>

@@ -52,6 +52,8 @@ public sealed class DemoEcuTransport(EcuDefinition def, TimeSpan? requestDelay =
         S("seconds", s.Seconds); S("rpm", s.Rpm); S("map", s.MapKpa); S("barometer", s.BaroKpa); S("tps", s.TpsPct);
         S("coolant", T(s.CltC)); S("mat", T(s.MatC)); S("batteryVoltage", s.BattV); S("afr1", s.Afr); S("afrtgt1", s.AfrTarget);
         S("advance", s.AdvanceDeg); S("pulseWidth1", s.PulseWidthMs); S("egocor1", s.EgoCorrPct); S("dwell", s.DwellMs); S("engine", 1);
+        S("fuelload", s.FuelLoad); S("oilPressure", s.OilKpa); S("fuelPressure", s.FuelKpa); S("knk_rtd", s.KnockDeg);
+        S("dutyCycle1", s.DutyPct); S("gear", s.Gear); S("warmupEnrich", s.CltC < 70 ? 140 : 100); S("accelEnrich", 0); S("gammaEnrich", 100);
         return b;
     }
 

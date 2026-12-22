@@ -105,7 +105,7 @@ public static class VeAnalyzer
     {
         double[] Need(string ch) => log.ByChannel(def, ch) ?? throw new InvalidDataException($"Log has no '{ch}' column; log with the full channel list to analyse.");
         var t = Need("time"); var rpm = Need("rpm"); var load = Need("fuelload"); var afr = Need("afr1"); var tgt = Need("afrtgt1"); var clt = Need("coolant");
-        var tps = log.ByChannel(def, "tps"); var ego = log.ByChannel(def, "egocor1");
+        var tps = log.Throttle(def); var ego = log.ByChannel(def, "egocor1");
         var l = new List<AnalyzeSample>(log.Rows);
         for (int i = 0; i < log.Rows; i++)
         {

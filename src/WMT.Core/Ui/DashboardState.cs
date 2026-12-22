@@ -18,6 +18,9 @@ public sealed record DashboardOptions
     public double Redline { get; init; } = 7200;
     public double MapMaxKpa { get; init; } = 250;
     public bool Celsius { get; init; } = true;
+    public double ShiftStartRpm { get; init; } = 6400;
+    public bool ShowLambda { get; init; }
+    public IReadOnlyList<string> Slots { get; init; } = ["map", "coolant", "oilPressure", "fuelPressure", "mat", "batteryVoltage"];
 }
 
 public sealed record LinkBadge(LinkKind Kind, string Text)

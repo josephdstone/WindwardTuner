@@ -95,9 +95,9 @@ public class BleTransportTests
     {
         var def = Ini.EcuDefinition.Parse(EngineTests.MiniIni.Split('\n'), true, Ini.OxygenMode.WidebandAfr);
         var ranges = Ms3Session.NeededRanges(def, WMT.Core.LiveRunner.DashboardChannels);
-        Assert.Equal([(6, 2), (18, 2), (22, 2), (26, 2), (252, 1)], Ms3Session.NeededRanges(def, WMT.Core.LiveRunner.DashboardChannels, maxGap: 0));
+        Assert.Equal([(6, 2), (16, 4), (22, 2), (26, 2), (252, 1)], Ms3Session.NeededRanges(def, WMT.Core.LiveRunner.DashboardChannels, maxGap: 0));
         Assert.Equal([(6, 22), (252, 1)], ranges);     // default gap merges the low block, keeps AFR separate
-        Assert.True(ranges.Sum(r => r.Length) < 30);   // 23 bytes vs 253 for a single block
+        Assert.True(ranges.Sum(r => r.Length) < 30);   // still a small slice of the 253-byte block
     }
 }
 

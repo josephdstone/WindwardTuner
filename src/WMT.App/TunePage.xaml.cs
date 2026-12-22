@@ -30,8 +30,8 @@ public partial class TunePage : ContentPage
         if (!File.Exists(_m.IniPath) || !File.Exists(_m.MsqPath)) { Status.Text = $"Import {_m.Vehicle.Name}'s INI and tune in Setup first."; return; }
         try
         {
-            (_defs, _arrays) = TableDefinitions.Load(_m.IniPath, _m.Celsius, OxygenMode.WidebandAfr);
-            _ecu = EcuDefinition.Load(_m.IniPath, _m.Celsius, OxygenMode.WidebandAfr);
+            (_defs, _arrays) = TableDefinitions.Load(_m.IniPath, _m.Celsius, _m.Oxygen);
+            _ecu = EcuDefinition.Load(_m.IniPath, _m.Celsius, _m.Oxygen);
             _tune = TuneFile.Load(_m.MsqPath);
             var usable = _defs.Where(d => _tune.Has(d.ZBins) && _tune.Has(d.XBins) && _tune.Has(d.YBins)).ToList();
             _defs = usable; TablePicker.ItemsSource = usable.Select(d => d.Title).ToList();

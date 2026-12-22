@@ -37,6 +37,21 @@ public sealed class TableEditor
     public void ScalePercent(CellRange r, double percent) => Edit(r, (_, _, v) => v * (1 + percent / 100));
 
     /// <summary>Average each selected cell with its in-table neighbours (3×3 box), reading from the pre-edit values.</summary>
+    /// <summary>Bilinear interpolate the interior of a range from its four corner cells.</summary>
+    public void Interpolate(CellRange r)
+    {
+        r = r.Normalised();
+        if (r.Row1 - r.Row0 < 1 || r.Col1 - r.Col0 < 1) return;
+        double v00 = Table[r.Row0, r.Col0], v01 = Table[r.Row0, r.Col1], v10 = Table[r.Row1, r.Col0], v11 = Table[r.Row1, r.Col1];
+        Edit(r, (row, col, _) =>
+        {
+            double fy = (row - r.Row0) / (double)(r.Row1 - r.Row0);
+            double fx = (col - r.Col0) / (double)(r.Col1 - r.Col0);
+            double top = v00 + (v01 - v00) * fx, bot = v10 + (v11 - v10) * fx;
+            return top + (bot - top) * fy;
+        });
+    }
+
     public void Smooth(CellRange r)
     {
         var src = (double[])Table.Z.Clone(); int R = Table.Rows, C = Table.Cols;

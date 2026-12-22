@@ -55,9 +55,13 @@ public sealed class LogData
     {
         foreach (var e in def.Datalog.Where(e => e.Channel == channel))
         {
-            int i = Array.IndexOf(Labels, e.Label);
+            int i = Array.FindIndex(Labels, l => l.Equals(e.Label, StringComparison.OrdinalIgnoreCase));
             if (i >= 0) return Columns[i];
         }
-        return null;
+        int byName = Array.FindIndex(Labels, l => l.Equals(channel, StringComparison.OrdinalIgnoreCase));
+        return byName >= 0 ? Columns[byName] : null;
     }
+
+    /// <summary>Throttle position from <c>tps</c>, falling back to <c>throttle</c> when the log only has one of the two.</summary>
+    public double[]? Throttle(EcuDefinition def) => ByChannel(def, "tps") ?? ByChannel(def, "throttle");
 }

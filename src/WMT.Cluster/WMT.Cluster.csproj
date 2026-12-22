@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationTitle>Windward Cluster</ApplicationTitle>
+    <RootNamespace>WMT.Cluster</RootNamespace>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Skia" Version="11.2.5" />
+    <PackageReference Include="Avalonia.LinuxFramebuffer" Version="11.2.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WMT.Core\WMT.Core.csproj" />
+    <ProjectReference Include="..\WMT.ClusterUi\WMT.ClusterUi.csproj" />
+    <ProjectReference Include="..\WMT.Transports.Serial\WMT.Transports.Serial.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="..\WMT.App\Resources\Fonts\Inter-Regular.otf" Link="Fonts\Inter-Regular.otf" />
+    <AvaloniaResource Include="..\WMT.App\Resources\Fonts\Inter-Medium.otf" Link="Fonts\Inter-Medium.otf" />
+    <AvaloniaResource Include="..\WMT.App\Resources\Fonts\Inter-Bold.otf" Link="Fonts\Inter-Bold.otf" />
+  </ItemGroup>
+</Project>

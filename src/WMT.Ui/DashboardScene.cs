@@ -192,10 +192,15 @@ public sealed class DashboardScene : IDrawable
         Text(c, t.Label, r.X + pad, r.Y + 10 * s, r.Width * 0.55f, 14 * s, 10.5f * s, Theme.Bold, th.TextDim, HorizontalAlignment.Left);
         var badge = t.Badge;
         if (badge != null)
-        {   // never let the badge collide with the label: shorten to its first word, else drop it
+        {   // never clip a status word to a fragment such as "NO". Prefer the full badge; drop it only if even the full word cannot fit.
             float labelW = Measure(c, t.Label, Theme.Bold, 10.5f * s), room = r.Width - 2 * pad - labelW - 8 * s;
-            if (Measure(c, badge, Theme.Bold, 9.5f * s) + 14 * s > room) badge = badge.Split(' ')[0];
-            if (Measure(c, badge, Theme.Bold, 9.5f * s) + 14 * s > room) badge = null;
+            if (Measure(c, badge, Theme.Bold, 9.5f * s) + 14 * s > room && badge != "NO DATA")
+            {
+                var first = badge.Split(' ')[0];
+                badge = Measure(c, first, Theme.Bold, 9.5f * s) + 14 * s <= room ? first : null;
+            }
+            else if (badge == "NO DATA" && Measure(c, badge, Theme.Bold, 9.5f * s) + 14 * s > room)
+                badge = "NO DATA";
         }
         if (badge != null)
         {

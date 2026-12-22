@@ -206,14 +206,16 @@ public class GrokClientAndWorkshopTests
         var settingsPath = Path.Combine(root, "grok-settings.json");
         Directory.CreateDirectory(root);
         var client = new CountingClient("pong");
+        ClusterRuntime? rt = null;
+        Task? run = null;
         try
         {
             var store = new GrokSettingsStore(settingsPath);
             store.Save(new GrokSettings { DemoMode = true, Model = "grok-4.3" });
-            var rt = new ClusterRuntime(store, client, Path.Combine(root, "vehicles"));
+            rt = new ClusterRuntime(store, client, Path.Combine(root, "vehicles"));
             rt.ReloadTable();
 
-            var run = rt.StartAsync("demo");
+            run = rt.StartAsync("demo");
             await WaitUntil(() => rt.DemoRunning, TimeSpan.FromSeconds(3));
             Assert.True(rt.DemoRunning);
 
@@ -264,7 +266,9 @@ public class GrokClientAndWorkshopTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (rt != null) await rt.StopAsync();
+            if (run != null) try { await run; } catch { /* session already reported the stop */ }
+            TryDeleteDir(root);
         }
     }
 
@@ -273,10 +277,13 @@ public class GrokClientAndWorkshopTests
     {
         var root = Path.Combine(Path.GetTempPath(), "wmt-demo-toggle-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        ClusterRuntime? rt = null;
+        Task? run = null;
+        Task? run2 = null;
         try
         {
-            var rt = new ClusterRuntime(new GrokSettingsStore(Path.Combine(root, "grok-settings.json")), new CountingClient("pong"), Path.Combine(root, "vehicles"));
-            var run = rt.StartAsync("demo");
+            rt = new ClusterRuntime(new GrokSettingsStore(Path.Combine(root, "grok-settings.json")), new CountingClient("pong"), Path.Combine(root, "vehicles"));
+            run = rt.StartAsync("demo");
             await WaitUntil(() => rt.DemoRunning, TimeSpan.FromSeconds(3));
             Assert.True(rt.Running);
             await rt.StopAsync();
@@ -284,7 +291,7 @@ public class GrokClientAndWorkshopTests
             Assert.False(rt.Running);
             Assert.False(rt.DemoRunning);
 
-            var run2 = rt.StartAsync("demo");
+            run2 = rt.StartAsync("demo");
             await WaitUntil(() => rt.DemoRunning, TimeSpan.FromSeconds(3));
             await rt.StopAsync();
             await run2;
@@ -292,8 +299,28 @@ public class GrokClientAndWorkshopTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (rt != null) await rt.StopAsync();
+            if (run != null) try { await run; } catch { /* session already reported the stop */ }
+            if (run2 != null) try { await run2; } catch { /* session already reported the stop */ }
+            TryDeleteDir(root);
         }
+    }
+
+    static void TryDeleteDir(string root)
+    {
+        for (int i = 0; i < 25; i++)
+        {
+            try
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(40);
+            }
+        }
+        if (Directory.Exists(root)) Directory.Delete(root, true);
     }
 
     static async Task WaitUntil(Func<bool> pred, TimeSpan timeout)

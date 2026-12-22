@@ -10,7 +10,13 @@ public sealed record LiveSample(ChannelFrame Frame, IReadOnlyList<ValidationIssu
 /// <summary>Poll → decode → validate → log → notify. The UI layer only supplies a callback.</summary>
 public static class LiveRunner
 {
-    public static readonly string[] DashboardChannels = ["rpm", "afr1", "map", "coolant", "batteryVoltage"];
+    /// <summary>Channels the instrument cluster needs even when logging is off. Missing INI names are skipped by the poller.</summary>
+    public static readonly string[] DashboardChannels =
+    [
+        "rpm", "afr1", "afrtgt1", "lambda1", "map", "barometer", "boostpsig", "coolant", "mat", "batteryVoltage",
+        "tps", "throttle", "advance", "pulseWidth1", "dutyCycle1", "oilPressure", "fuelPressure", "knk_rtd",
+        "gear", "vss1", "fuelload", "egocor1", "warmupEnrich", "accelEnrich", "gammaEnrich", "veCurr1"
+    ];
 
     public static async Task RunAsync(Ms3Session session, EcuDefinition def, CsvLogger? logger,
         IReadOnlyDictionary<string, double> tuneConstants, Action<LiveSample> onSample, CancellationToken ct, bool isDemo = false)

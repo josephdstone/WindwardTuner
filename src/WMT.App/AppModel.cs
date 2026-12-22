@@ -40,6 +40,8 @@ public sealed class AppModel
     public string TuneOutDir => _store.TuneOutDir(Vehicle);
     public bool HasIni => _store.HasIni(Vehicle);
     public bool HasMsq => _store.HasMsq(Vehicle);
+    public bool Celsius => Vehicle.Celsius;
+    public WMT.Core.Ini.OxygenMode Oxygen => Vehicle.Oxygen;
     public ThemeMode Mode { get => (ThemeMode)Preferences.Get("theme", 0); set { Preferences.Set("theme", (int)value); ApplyTheme(); Changed?.Invoke(); } }
 
     public AppModel()

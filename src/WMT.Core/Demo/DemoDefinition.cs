@@ -34,6 +34,15 @@ public static class DemoDefinition
            tps            = scalar, S16,   24, "%",   0.100, 0.0
            throttle       = { tps }, "%"
            batteryVoltage = scalar, S16,   26, "v",   0.100, 0.0
+           fuelload       = scalar, S16,   28, "%",   0.100, 0.0
+           oilPressure    = scalar, S16,   30, "kPa", 0.100, 0.0
+           fuelPressure   = scalar, S16,   32, "kPa", 0.100, 0.0
+           knk_rtd        = scalar, S16,   34, "deg", 0.100, 0.0
+           dutyCycle1     = scalar, U16,   36, "%",   0.100, 0.0
+           gear           = scalar, U08,   38, "",    1.000, 0.0
+           warmupEnrich   = scalar, U16,   42, "%",   1.000, 0.0
+           accelEnrich    = scalar, S16,   44, "ms",  0.010, 0.0
+           gammaEnrich    = scalar, S16,   46, "%",   1.000, 0.0
            dwell          = scalar, U16,   62, "ms",  0.1000, 0.0
            afr1           = scalar, U08,  252, "AFR", 0.1, 0.0
            egocor1        = scalar, S16,  300, "%",   0.1000, 0.0
@@ -54,6 +63,15 @@ public static class DemoDefinition
            entry = pulseWidth1,     "PW",          float,  "%.3f"
            entry = advance,         "Spark Advance", float, "%.1f"
            entry = dwell,           "Dwell",       float,  "%.1f"
+           entry = fuelload,        "Fuel Load",   float,  "%.1f"
+           entry = oilPressure,     "Oil Press",   float,  "%.1f"
+           entry = fuelPressure,    "Fuel Press",  float,  "%.1f"
+           entry = knk_rtd,         "Knock Retard", float, "%.1f"
+           entry = dutyCycle1,      "Duty Cycle",  float,  "%.1f"
+           entry = gear,            "Gear",        int,    "%d"
+           entry = warmupEnrich,    "Warmup Enrich", float, "%.0f"
+           entry = accelEnrich,     "Accel Enrich", float, "%.2f"
+           entry = gammaEnrich,     "Gamma Enrich", float, "%.0f"
         """;
 
     public static Ini.EcuDefinition Load(bool celsius) =>

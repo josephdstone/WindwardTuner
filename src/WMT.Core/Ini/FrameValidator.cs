@@ -23,8 +23,15 @@ public static class FrameValidator
         Range("map", 5, 400);                 // kPa; a sealed-sensor reading near 0 means wiring/scale fault
         Range("batteryVoltage", 6, 18);
         Range("afr1", 6, 25);
+        Range("oilPressure", 0, 1000);
+        Range("fuelPressure", 0, 1000);
+        Range("dutyCycle1", 0, 100);
         bool celsius = def.Channels.TryGetValue("coolant", out var c) && c.Units.Contains('C');
         if (celsius) Range("coolant", -40, 150); else Range("coolant", -40, 302);
+        if (def.Channels.TryGetValue("mat", out var mat))
+        {
+            if (mat.Units.Contains('C')) Range("mat", -40, 150); else Range("mat", -40, 302);
+        }
         return issues ?? (IReadOnlyList<ValidationIssue>)Array.Empty<ValidationIssue>();
     }
 }

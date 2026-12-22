@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="WMT.Cluster.MainView"
+             Background="#090C12">
+  <UserControl.Styles>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#1A2232" />
+      <Setter Property="Foreground" Value="#F3F6FB" />
+      <Setter Property="BorderBrush" Value="#263148" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <Border x:Name="NavBar" Grid.Row="0" Background="#111723" Padding="8,6" MinHeight="56">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="BtnDrive" Content="Drive" MinHeight="48" MinWidth="88" Click="OnNav" Tag="Drive" />
+        <Button x:Name="BtnPit" Content="Pit" MinHeight="48" MinWidth="88" Click="OnNav" Tag="Pit" />
+        <Button x:Name="BtnTuner" Content="Auto Tuner" MinHeight="48" MinWidth="120" Click="OnNav" Tag="Tuner" />
+        <Button x:Name="BtnSettings" Content="Settings" MinHeight="48" MinWidth="100" Click="OnNav" Tag="Settings" />
+        <Button x:Name="BtnSetup" Content="Setup" MinHeight="48" MinWidth="88" Click="OnNav" Tag="Setup" />
+        <Button x:Name="BtnDemo" Content="Demo" MinHeight="48" MinWidth="88" Click="OnDemo" />
+        <Button x:Name="BtnConnect" Content="Connect" MinHeight="48" MinWidth="100" Click="OnConnect" />
+        <Button x:Name="BtnMenu" Content="Menu" MinHeight="48" MinWidth="88" Click="OnShowMenu" IsVisible="False" />
+        <Button Content="Drive full screen" MinHeight="48" MinWidth="140" Click="OnFullDrive" />
+      </StackPanel>
+    </Border>
+    <Grid Grid.Row="1" x:Name="Body" />
+  </Grid>
+</UserControl>

@@ -133,7 +133,7 @@ public class GrokTuneEvaluatorTests
         try
         {
             var store = new GrokSettingsStore(path);
-            store.Save(new GrokSettings { ApiKey = "secret-key-value", Model = "grok-4", DemoMode = false });
+            store.Save(new GrokSettings { ApiKey = "secret-key-value", Model = "grok-4.3", DemoMode = false });
             var loaded = store.Load();
             Assert.Equal("secret-key-value", loaded.ApiKey);
             var status = GrokSettingsStore.StatusText(loaded);
@@ -152,7 +152,7 @@ public class GrokTuneEvaluatorTests
         Assert.Contains("summary", text);
         Assert.Equal("https://api.x.ai/v1/chat/completions", handler.LastUrl);
         Assert.Equal("Bearer k", handler.LastAuth);
-        Assert.Contains("grok-4", handler.LastBody);
+        Assert.Contains("grok-4.3", handler.LastBody);
         Assert.DoesNotContain("\"api_key\"", handler.LastBody);
         Assert.DoesNotContain("Bearer", handler.LastBody);
     }

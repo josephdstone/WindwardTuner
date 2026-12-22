@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WMT.Core.Diagnostics;
 using WMT.Core.Settings;
 using WMT.Core.Vehicles;
 
@@ -73,24 +74,31 @@ public sealed class GrokTuneEvaluator(IGrokChatClient client) : IGrokTuneEvaluat
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            CrashLog.Write("GrokEval", null, "Timed out.");
             return Fail("Grok request timed out. The auto-tune proposals are unchanged.");
         }
         catch (HttpRequestException ex)
         {
-            return Fail("Grok network error: " + Trim(ex.Message) + ". The auto-tune proposals are unchanged.");
+            CrashLog.Write("GrokEval", ex, "HTTP/network error.");
+            return Fail("Grok network error: " + Trim(GrokSecrets.Redact(ex.Message)) + ". The auto-tune proposals are unchanged.");
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or JsonException)
+        catch (Exception ex)
         {
-            return Fail("Grok evaluation failed: " + Trim(ex.Message));
+            CrashLog.Write("GrokEval", ex, "Evaluation request failed.");
+            return Fail("Grok evaluation failed: " + Trim(GrokSecrets.Redact(ex.Message)));
         }
+
+        if (string.IsNullOrWhiteSpace(json))
+            return Fail("Grok returned an empty response. Auto-tune proposals are unchanged.");
 
         try
         {
             return ApplyGuardrails(request, Parse(json), mock, json);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or FormatException)
+        catch (Exception ex)
         {
-            return Fail("Grok returned malformed JSON. " + Trim(ex.Message) + " Auto-tune proposals are unchanged.");
+            CrashLog.Write("GrokEval", ex, "Malformed Grok JSON.");
+            return Fail("Grok returned malformed JSON. " + Trim(GrokSecrets.Redact(ex.Message)) + " Auto-tune proposals are unchanged.");
         }
     }
 
@@ -276,8 +284,8 @@ public sealed class GrokTuneEvaluator(IGrokChatClient client) : IGrokTuneEvaluat
         return g;
     }
 
-    static GrokTuneEvaluation Fail(string status) => new(false, status, "", [], []);
-    static string Trim(string s) => s.Length <= 240 ? s : s[..240];
+    static GrokTuneEvaluation Fail(string status) => new(false, string.IsNullOrWhiteSpace(status) ? "Grok evaluation failed with no details." : status, "", [], []);
+    static string Trim(string s) => string.IsNullOrEmpty(s) ? "" : (s.Length <= 240 ? s : s[..240]);
 
     static readonly JsonSerializerOptions PayloadJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     static readonly JsonSerializerOptions ParseJson = new() { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
@@ -300,22 +308,31 @@ public sealed class GrokTuneEvaluator(IGrokChatClient client) : IGrokTuneEvaluat
 }
 
 /// <summary>OpenAI-compatible xAI Chat Completions client. The API key is read at call time and never stored in source.</summary>
-public sealed class XaiChatClient(HttpClient? http = null) : IGrokChatClient
+public sealed class XaiChatClient : IGrokChatClient
 {
-    readonly HttpClient _http = http ?? new HttpClient();
+    readonly HttpClient _http;
+
+    public XaiChatClient(HttpClient? http = null)
+    {
+        _http = http ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+    }
 
     public async Task<string> CompleteAsync(string systemPrompt, string userPayload, GrokSettings settings, CancellationToken ct = default)
     {
         var key = GrokSettingsStore.ResolveApiKey(settings);
         if (key.Length == 0) throw new InvalidOperationException("Missing API key.");
         var endpoint = string.IsNullOrWhiteSpace(settings.Endpoint) ? GrokSettingsStore.DefaultEndpoint : settings.Endpoint.Trim();
+        var model = string.IsNullOrWhiteSpace(settings.Model) ? GrokSettingsStore.DefaultModel : settings.Model.Trim();
+        if (GrokSettingsStore.IsRetiredModel(model)) model = GrokSettingsStore.DefaultModel;
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.TryAddWithoutValidation("User-Agent", "WindwardTuner-Cluster");
         var body = JsonSerializer.Serialize(new
         {
-            model = string.IsNullOrWhiteSpace(settings.Model) ? GrokSettingsStore.DefaultModel : settings.Model.Trim(),
+            model,
             temperature = 0.2,
+            stream = false,
             messages = new object[]
             {
                 new { role = "system", content = systemPrompt },
@@ -324,18 +341,138 @@ public sealed class XaiChatClient(HttpClient? http = null) : IGrokChatClient
         });
         req.Content = new StringContent(body, Encoding.UTF8, "application/json");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(settings.TimeoutSeconds, 5, 180)));
-        using var resp = await _http.SendAsync(req, cts.Token);
-        var text = await resp.Content.ReadAsStringAsync(cts.Token);
-        if (!resp.IsSuccessStatusCode)
-            throw new HttpRequestException($"HTTP {(int)resp.StatusCode}: {TrimBody(text)}");
-        using var doc = JsonDocument.Parse(text);
-        var content = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
-        if (string.IsNullOrWhiteSpace(content)) throw new InvalidDataException("Grok returned an empty message.");
-        return content;
+        cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(settings.TimeoutSeconds <= 0 ? 45 : settings.TimeoutSeconds, 5, 180)));
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await _http.SendAsync(req, cts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Grok request timed out.");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new HttpRequestException(GrokSecrets.Redact("Network error: " + ex.Message, key), ex);
+        }
+
+        using (resp)
+        {
+            var text = await resp.Content.ReadAsStringAsync(cts.Token);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var detail = DescribeHttpError((int)resp.StatusCode, text, key);
+                throw new HttpRequestException(detail);
+            }
+            if (string.IsNullOrWhiteSpace(text))
+                throw new InvalidDataException("Grok returned an empty HTTP body.");
+            return ReadMessageContent(text, key);
+        }
     }
 
-    static string TrimBody(string s) => s.Length <= 180 ? s : s[..180];
+    public static string ReadMessageContent(string text, string? apiKey = null)
+    {
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(text); }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("Grok returned non-JSON: " + TrimBody(GrokSecrets.Redact(text, apiKey)), ex);
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Grok returned an unexpected JSON payload.");
+
+            if (root.TryGetProperty("error", out var err))
+            {
+                var errText = err.ValueKind == JsonValueKind.String ? err.GetString()
+                    : err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m) ? m.GetString()
+                    : err.ToString();
+                if (!string.IsNullOrWhiteSpace(errText))
+                    throw new HttpRequestException("xAI error: " + TrimBody(GrokSecrets.Redact(errText, apiKey)));
+            }
+
+            if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
+                throw new InvalidDataException("Grok response had no choices. Body: " + TrimBody(GrokSecrets.Redact(text, apiKey)));
+
+            var first = choices[0];
+            if (!first.TryGetProperty("message", out var message))
+                throw new InvalidDataException("Grok response choice had no message.");
+
+            var content = ReadContent(message);
+            if (string.IsNullOrWhiteSpace(content) && message.TryGetProperty("reasoning_content", out var reasoning))
+                content = ReadContentValue(reasoning);
+            if (string.IsNullOrWhiteSpace(content))
+                throw new InvalidDataException("Grok returned an empty message.");
+            return content;
+        }
+    }
+
+    static string? ReadContent(JsonElement message)
+    {
+        if (!message.TryGetProperty("content", out var content)) return null;
+        return ReadContentValue(content);
+    }
+
+    static string? ReadContentValue(JsonElement content)
+    {
+        if (content.ValueKind == JsonValueKind.String) return content.GetString();
+        if (content.ValueKind == JsonValueKind.Array)
+        {
+            var sb = new StringBuilder();
+            foreach (var part in content.EnumerateArray())
+            {
+                if (part.ValueKind == JsonValueKind.String) sb.Append(part.GetString());
+                else if (part.ValueKind == JsonValueKind.Object)
+                {
+                    if (part.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String) sb.Append(t.GetString());
+                    else if (part.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String) sb.Append(c.GetString());
+                }
+            }
+            return sb.ToString();
+        }
+        return content.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? null : content.ToString();
+    }
+
+    static string DescribeHttpError(int status, string body, string key)
+    {
+        var detail = ExtractError(body);
+        if (string.IsNullOrWhiteSpace(detail)) detail = string.IsNullOrWhiteSpace(body) ? "(empty body)" : body;
+        detail = TrimBody(GrokSecrets.Redact(detail, key));
+        var hint = status switch
+        {
+            401 or 403 => " Check the API key in Setup or XAI_API_KEY.",
+            404 => " Check the endpoint URL.",
+            400 when detail.Contains("Model not found", StringComparison.OrdinalIgnoreCase)
+                => $" Set Model id to {GrokSettingsStore.DefaultModel} (grok-4 is retired).",
+            429 => " Rate limited; wait and try again.",
+            _ => ""
+        };
+        return $"HTTP {status}: {detail}.{hint}";
+    }
+
+    static string ExtractError(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return body;
+            if (root.TryGetProperty("error", out var err))
+            {
+                if (err.ValueKind == JsonValueKind.String) return err.GetString() ?? body;
+                if (err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m)) return m.GetString() ?? body;
+            }
+            if (root.TryGetProperty("code", out var code) && root.TryGetProperty("error", out var e2) && e2.ValueKind == JsonValueKind.String)
+                return code.GetString() + ": " + e2.GetString();
+        }
+        catch (JsonException) { /* use raw body */ }
+        return body;
+    }
+
+    static string TrimBody(string s) => string.IsNullOrEmpty(s) ? "" : (s.Length <= 240 ? s : s[..240]);
 }
 
 /// <summary>Deterministic stand-in so the workshop UX can be exercised with no API key.</summary>

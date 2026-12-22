@@ -99,7 +99,7 @@ public sealed class EcuController(ITransportFactory factory)
                     Set(LinkState.Failed, e.Message);
                     return Done(LinkState.Failed, e.Message);
                 }
-                catch (Exception e) when (e is TimeoutException or EcuProtocolException or IOException or SocketException)
+                catch (Exception e) when (e is TimeoutException or EcuProtocolException or IOException or SocketException or InvalidOperationException)
                 {
                     if (!o.AutoReconnect || ++failures > o.MaxReconnectAttempts)
                     {
@@ -111,6 +111,11 @@ public sealed class EcuController(ITransportFactory factory)
                     Set(LinkState.Reconnecting, $"{e.Message} (attempt {failures}/{o.MaxReconnectAttempts})");
                     try { await Task.Delay(o.ReconnectDelay, ct); }
                     catch (OperationCanceledException) { Set(LinkState.Stopped); return Done(LinkState.Stopped, null); }
+                }
+                catch (Exception e)
+                {
+                    Set(LinkState.Failed, e.Message);
+                    return Done(LinkState.Failed, e.Message);
                 }
             }
         }

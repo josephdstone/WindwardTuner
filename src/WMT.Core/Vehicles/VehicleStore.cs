@@ -29,8 +29,11 @@ public sealed class VehicleStore
     StoreFile Load()
     {
         try { return File.Exists(_file) ? JsonSerializer.Deserialize(File.ReadAllText(_file), StoreJson.Default.StoreFile) ?? new(null, []) : new(null, []); }
-        catch (JsonException)   // keep the unreadable file for recovery instead of silently discarding someone's cars
-        { File.Move(_file, _file + $".corrupt-{DateTime.Now:yyyyMMddHHmmss}"); return new(null, []); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {   // keep the unreadable file for recovery instead of silently discarding someone's cars
+            try { if (File.Exists(_file)) File.Move(_file, _file + $".corrupt-{DateTime.Now:yyyyMMddHHmmss}"); } catch { /* best-effort */ }
+            return new(null, []);
+        }
     }
 
     void Persist()

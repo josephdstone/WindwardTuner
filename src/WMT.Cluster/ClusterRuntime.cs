@@ -1,5 +1,8 @@
+using SkiaSharp;
 using WMT.ClusterUi;
 using WMT.Core;
+using WMT.Core.Demo;
+using WMT.Core.Diagnostics;
 using WMT.Core.Ini;
 using WMT.Core.Logging;
 using WMT.Core.Protocol;
@@ -24,11 +27,13 @@ public sealed class ClusterRuntime
     readonly SampleHistory _history = new(180);
     readonly ClusterTrace _trace = new();
     readonly SampleThrottle _ui = new(TimeSpan.FromMilliseconds(16)); // ~60 Hz redraw budget; traces still take every sample
+    readonly object _gate = new();
     CancellationTokenSource? _cts;
     Task? _run;
     bool _demo;
     LinkBadge _badge = new(LinkKind.Offline, "OFFLINE");
     double _t0 = Environment.TickCount64 / 1000.0;
+    public object Sync => _gate;
 
     public ClusterPainter Cluster { get; } = new();
     public TablePainter Table { get; } = new();
@@ -45,10 +50,17 @@ public sealed class ClusterRuntime
         _lib = new TuneLibrary(_store);
         _controller.StateChanged += (s, m) =>
         {
-            LastMessage = m;
-            _badge = LinkBadge.For(s, _demo, m);
-            if (s is not LinkState.Streaming) ApplyBlank();
-            Changed?.Invoke();
+            try
+            {
+                lock (_gate)
+                {
+                    LastMessage = m;
+                    _badge = LinkBadge.For(s, _demo, m);
+                    if (s is not LinkState.Streaming) ApplyBlank();
+                }
+                RaiseChanged();
+            }
+            catch (Exception ex) { Report(ex, "Connection state update failed."); }
         };
         ApplyBlank();
         ApplyTheme();
@@ -88,60 +100,94 @@ public sealed class ClusterRuntime
 
     public void SetPage(AppPage page)
     {
-        Page = page;
-        Cluster.Mode = page == AppPage.Pit ? ClusterMode.Pit : ClusterMode.Drive;
-        Cluster.PitTable = Table;
-        Changed?.Invoke();
+        lock (_gate)
+        {
+            Page = page;
+            Cluster.Mode = page == AppPage.Pit ? ClusterMode.Pit : ClusterMode.Drive;
+            Cluster.PitTable = Table;
+        }
+        RaiseChanged();
     }
 
-    public void SaveVehicle(VehicleProfile v) { _store.Update(v); ApplyTheme(); ApplyBlank(); Changed?.Invoke(); }
-    public void SwitchVehicle(string id) { if (Running) throw new InvalidOperationException("Stop the connection first."); _store.SetActive(id); _history.Clear(); _trace.Clear(); ApplyTheme(); ApplyBlank(); Changed?.Invoke(); }
+    public void SaveVehicle(VehicleProfile v) { _store.Update(v); lock (_gate) { ApplyTheme(); ApplyBlank(); } RaiseChanged(); }
+    public void SwitchVehicle(string id) { if (Running) throw new InvalidOperationException("Stop the connection first."); _store.SetActive(id); _history.Clear(); _trace.Clear(); lock (_gate) { ApplyTheme(); ApplyBlank(); } RaiseChanged(); }
 
-    public void ImportIni(Stream s) { _store.ImportIni(Vehicle, s, Vehicle.Celsius); Changed?.Invoke(); }
-    public void ImportMsq(Stream s) { _store.ImportMsq(Vehicle, s); _lib.Add(Vehicle, MsqPath, "Imported", TuneSource.Imported); ReloadTable(); Changed?.Invoke(); }
+    public void ImportIni(Stream s) { _store.ImportIni(Vehicle, s, Vehicle.Celsius); RaiseChanged(); }
+    public void ImportMsq(Stream s) { _store.ImportMsq(Vehicle, s); _lib.Add(Vehicle, MsqPath, "Imported", TuneSource.Imported); ReloadTable(); RaiseChanged(); }
 
     public async Task StartAsync(string target)
     {
         if (_cts != null) return;
-        var v = Vehicle;
-        _demo = TransportTarget.Parse(target).Kind == TransportKind.Demo;
-        _cts = new CancellationTokenSource();
-        _history.Clear(); _trace.Clear();
-        _t0 = Environment.TickCount64 / 1000.0;
-        Changed?.Invoke();
-        var opts = new ControllerOptions(IniPath, HasMsq ? MsqPath : null, v.Celsius, target, LogDir)
+        try
         {
-            Oxygen = v.Oxygen,
-            LogFormat = WMT.Core.Logging.LogFormat.Msl,
-            LogChannels = WMT.Core.Logging.LogProfiles.Essential
-        };
-        var run = _controller.RunAsync(opts, OnSample, _cts.Token);
-        _run = run;
-        var sum = await run;
-        _cts = null; _run = null;
-        LastMessage = sum.FinalState == LinkState.Failed ? sum.Error : $"Stopped. {sum.Rows} rows.";
-        Changed?.Invoke();
+            var v = Vehicle;
+            _demo = TransportTarget.Parse(string.IsNullOrWhiteSpace(target) ? "demo" : target).Kind == TransportKind.Demo;
+            _cts = new CancellationTokenSource();
+            _history.Clear(); _trace.Clear();
+            _t0 = Environment.TickCount64 / 1000.0;
+            RaiseChanged();
+            var opts = new ControllerOptions(IniPath, HasMsq ? MsqPath : null, v.Celsius, string.IsNullOrWhiteSpace(target) ? "demo" : target, LogDir)
+            {
+                Oxygen = v.Oxygen,
+                LogFormat = WMT.Core.Logging.LogFormat.Msl,
+                LogChannels = WMT.Core.Logging.LogProfiles.Essential
+            };
+            Directory.CreateDirectory(LogDir);
+            var run = _controller.RunAsync(opts, OnSample, _cts.Token);
+            _run = run;
+            var sum = await run;
+            LastMessage = sum.FinalState == LinkState.Failed ? sum.Error : $"Stopped. {sum.Rows} rows.";
+        }
+        catch (Exception ex)
+        {
+            Report(ex, "Could not start the session.");
+        }
+        finally
+        {
+            _cts = null; _run = null;
+            RaiseChanged();
+        }
     }
 
-    public void Stop() => _cts?.Cancel();
+    public void Stop()
+    {
+        try { _cts?.Cancel(); }
+        catch (Exception ex) { Report(ex, "Stop failed."); }
+    }
 
     void OnSample(LiveSample s)
     {
-        double t = Environment.TickCount64 / 1000.0 - _t0;
-        // Every sample feeds the timestamped trace. UI invalidate is capped near 60 Hz.
-        var st = ClusterState.From(s.Frame.TryGet, Vehicle.Dashboard, _badge, s.Issues, _history, _trace, t);
-        Table.View.Live = st.LiveRpm is { } rpm && st.LiveLoad is { } ld ? (rpm, ld) : null;
-        if (!_ui.ShouldUpdate()) { Cluster.State = st; return; }
-        Cluster.State = st;
-        Changed?.Invoke();
+        try
+        {
+            double t = Environment.TickCount64 / 1000.0 - _t0;
+            // Every sample feeds the timestamped trace. UI invalidate is capped near 60 Hz.
+            ClusterState st;
+            lock (_gate)
+            {
+                st = ClusterState.From(s.Frame.TryGet, Vehicle.Dashboard, _badge, s.Issues, _history, _trace, t);
+                Table.View.Live = st.LiveRpm is { } rpm && st.LiveLoad is { } ld ? (rpm, ld) : null;
+                Cluster.State = st;
+            }
+            if (!_ui.ShouldUpdate()) return;
+            RaiseChanged();
+        }
+        catch (Exception ex) { Report(ex, "Live sample update failed."); }
     }
 
     public string? LastLogPath
     {
         get
         {
-            if (!Directory.Exists(LogDir)) return null;
-            return Directory.GetFiles(LogDir, "*.msl").Concat(Directory.GetFiles(LogDir, "*.csv")).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+            try
+            {
+                if (!Directory.Exists(LogDir)) return null;
+                return Directory.GetFiles(LogDir, "*.msl").Concat(Directory.GetFiles(LogDir, "*.csv")).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                CrashLog.Write("ClusterRuntime.LastLogPath", ex);
+                return null;
+            }
         }
     }
 
@@ -165,18 +211,27 @@ public sealed class ClusterRuntime
     public void ReloadTable()
     {
         Tune = null; Editor = null; Analysis = null; Accepted.Clear();
-        if (!HasIni || !HasMsq) { LoadDemoTable(); return; }
-        var v = Vehicle;
-        (Tables, Arrays) = TableDefinitions.Load(IniPath, v.Celsius, v.Oxygen);
-        Ecu = EcuDefinition.Load(IniPath, v.Celsius, v.Oxygen);
-        Tune = TuneFile.Load(MsqPath);
-        var ve = Tables.FirstOrDefault(d => d.Id == "veTable1Tbl") ?? Tables.FirstOrDefault(d => Tune.Has(d.ZBins));
-        if (ve != null) OpenTable(ve);
-        Curves = CurveDefinitions.Load(IniPath, v.Celsius, v.Oxygen);
-        var consts = ConstantsDefinition.Load(IniPath, v.Celsius, v.Oxygen);
-        var vals = MsqValues.Load(MsqPath);
-        Settings = new SettingsEditor(TuneFile.Load(MsqPath), consts, vals);
-        SettingsView = new SettingsView(SettingsDefinition.Load(IniPath, v.Celsius, v.Oxygen), consts, vals);
+        try
+        {
+            if (!HasIni || !HasMsq) { LoadDemoTable(); return; }
+            var v = Vehicle;
+            (Tables, Arrays) = TableDefinitions.Load(IniPath, v.Celsius, v.Oxygen);
+            Ecu = EcuDefinition.Load(IniPath, v.Celsius, v.Oxygen);
+            Tune = TuneFile.Load(MsqPath);
+            var ve = Tables.FirstOrDefault(d => d.Id == "veTable1Tbl") ?? Tables.FirstOrDefault(d => Tune.Has(d.ZBins));
+            if (ve != null) OpenTable(ve);
+            else LoadDemoTable();
+            Curves = CurveDefinitions.Load(IniPath, v.Celsius, v.Oxygen);
+            var consts = ConstantsDefinition.Load(IniPath, v.Celsius, v.Oxygen);
+            var vals = MsqValues.Load(MsqPath);
+            Settings = new SettingsEditor(TuneFile.Load(MsqPath), consts, vals);
+            SettingsView = new SettingsView(SettingsDefinition.Load(IniPath, v.Celsius, v.Oxygen), consts, vals);
+        }
+        catch (Exception ex)
+        {
+            Report(ex, "Could not load the tune table.");
+            LoadDemoTable();
+        }
     }
 
     void LoadDemoTable()
@@ -206,7 +261,8 @@ public sealed class ClusterRuntime
 
     public void AnalyseLogs(IEnumerable<string> paths, VeTuneOptions? opt = null)
     {
-        if (Editor == null || Ecu == null) throw new InvalidOperationException("Load a VE table first.");
+        if (Editor == null) throw new InvalidOperationException("Load a VE table first.");
+        Ecu ??= DemoDefinition.Load(Vehicle.Celsius);
         var logs = paths.Select(p => (LogData.Load(p), Ecu, Vehicle.Celsius));
         Analysis = VeTuneEngine.AnalyzeLogs(Editor.Table, logs, opt);
         Table.View.Evidence = Analysis.Cells;
@@ -238,14 +294,14 @@ public sealed class ClusterRuntime
         if (GrokEval.Ok)
             foreach (var a in GrokEval.Adjustments.Where(a => a.Action != GrokCellAction.Reject))
                 GrokAccepted.Add((a.Row, a.Col));
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     public void ToggleGrokCell(int row, int col)
     {
         var key = (row, col);
         if (!GrokAccepted.Add(key)) GrokAccepted.Remove(key);
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     public void ApplyGrokAccepted()
@@ -256,21 +312,21 @@ public sealed class ClusterRuntime
         Table.View.ShowCoverage = false;
         Table.View.Evidence = null;
         LastMessage = "Grok-reviewed cells applied to the working copy. Save a new .msq. ECU not written.";
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     public void SaveGrokSettings(GrokSettings settings)
     {
         _grokStore.Save(settings);
         LastMessage = GrokSettingsStore.StatusText(settings);
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     public string TestGrokSettings()
     {
         var s = _grokStore.Load();
         LastMessage = GrokSettingsStore.StatusText(s);
-        Changed?.Invoke();
+        RaiseChanged();
         return LastMessage;
     }
 
@@ -281,7 +337,7 @@ public sealed class ClusterRuntime
         CompositeCapture = FakeTriggerLog.Composite(syncLoss: syncLoss);
         ShowLoggerCapture();
         LastMessage = "DEMO · SIMULATED tooth and composite capture. Not a real ECU.";
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     public async Task CaptureLiveLogsAsync()
@@ -300,26 +356,41 @@ public sealed class ClusterRuntime
         CompositeCapture = await log.CaptureCompositeAsync();
         ShowLoggerCapture();
         LastMessage = "Diagnostic logger pages read with 'r' only. Tooth/composite start sequencing still needs on-car verification.";
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     public void SetLoggerMode(TriggerViewMode mode)
     {
         Logger.View.Mode = mode;
-        Changed?.Invoke();
+        ClampLoggerWindow();
+        RaiseChanged();
     }
 
     public void PanLogger(int delta)
     {
-        int n = Logger.View.Mode == TriggerViewMode.Tooth ? ToothCapture?.Frames.Count ?? 0 : CompositeCapture?.Frames.Count ?? 0;
-        Logger.View.WindowStart = Math.Clamp(Logger.View.WindowStart + delta, 0, Math.Max(0, n - 8));
-        Changed?.Invoke();
+        int n = LoggerFrameCount();
+        int maxStart = Math.Max(0, n - 1);
+        Logger.View.WindowStart = Math.Clamp(Logger.View.WindowStart + delta, 0, maxStart);
+        ClampLoggerWindow();
+        RaiseChanged();
     }
 
     public void ZoomLogger(bool inward)
     {
         Logger.View.WindowCount = Math.Clamp(Logger.View.WindowCount + (inward ? -16 : 16), 16, 240);
-        Changed?.Invoke();
+        ClampLoggerWindow();
+        RaiseChanged();
+    }
+
+    int LoggerFrameCount() => Logger.View.Mode == TriggerViewMode.Tooth ? ToothCapture?.Frames.Count ?? 0 : CompositeCapture?.Frames.Count ?? 0;
+
+    void ClampLoggerWindow()
+    {
+        int n = LoggerFrameCount();
+        if (n <= 0) { Logger.View.WindowStart = 0; return; }
+        int span = Math.Min(Math.Max(1, Logger.View.WindowCount), n);
+        int maxStart = Math.Max(0, n - span);
+        Logger.View.WindowStart = Math.Clamp(Logger.View.WindowStart, 0, maxStart);
     }
 
     public string ExportLoggerCsv()
@@ -334,14 +405,14 @@ public sealed class ClusterRuntime
             var path = Path.Combine(LogDir, $"{prefix}tooth-{stamp}.csv");
             TriggerLogCsv.Write(path, TriggerLogCsv.Tooth(ToothCapture));
             LastMessage = "Exported " + path;
-            Changed?.Invoke();
+            RaiseChanged();
             return path;
         }
         if (CompositeCapture == null) throw new InvalidOperationException("No composite capture to export.");
         var cpath = Path.Combine(LogDir, $"{prefix}composite-{stamp}.csv");
         TriggerLogCsv.Write(cpath, TriggerLogCsv.Composite(CompositeCapture));
         LastMessage = "Exported " + cpath;
-        Changed?.Invoke();
+        RaiseChanged();
         return cpath;
     }
 
@@ -352,17 +423,37 @@ public sealed class ClusterRuntime
         Logger.View.Composite = CompositeCapture;
         Logger.View.Simulated = ToothCapture?.Simulated == true || CompositeCapture?.Simulated == true;
         Logger.View.WindowStart = 0;
+        ClampLoggerWindow();
     }
 
     public string SaveTuneCopy()
     {
-        if (Tune == null || Editor == null) throw new InvalidOperationException("Nothing to save.");
+        if (Editor == null) throw new InvalidOperationException("Nothing to save.");
+        if (Tune == null)
+            throw new InvalidOperationException("Import an INI and tune in Setup before saving a .msq copy. The demo table is a working preview only.");
         Editor.CommitTo(Tune);
         var tmp = Path.Combine(Path.GetTempPath(), $"wmt-{Guid.NewGuid():N}.msq");
         Tune.SaveAs(tmp);
         var e = _lib.Add(Vehicle, tmp, "Edited " + DateTime.Now.ToString("d MMM HH:mm"), TuneSource.Edited);
         File.Delete(tmp);
         return _lib.PathOf(Vehicle, e);
+    }
+
+    public void DrawCluster(SKCanvas canvas, int w, int h) { lock (_gate) Cluster.Draw(canvas, w, h); }
+    public void DrawTable(SKCanvas canvas, int w, int h) { lock (_gate) Table.Draw(canvas, w, h); }
+    public void DrawLogger(SKCanvas canvas, int w, int h) { lock (_gate) Logger.Draw(canvas, w, h); }
+
+    void RaiseChanged()
+    {
+        try { Changed?.Invoke(); }
+        catch (Exception ex) { CrashLog.Write("ClusterRuntime.Changed", ex); }
+    }
+
+    void Report(Exception ex, string fallback)
+    {
+        CrashLog.Write("ClusterRuntime", ex, fallback);
+        LastMessage = string.IsNullOrWhiteSpace(ex.Message) ? fallback : ex.Message;
+        RaiseChanged();
     }
 }
 

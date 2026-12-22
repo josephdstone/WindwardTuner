@@ -36,11 +36,14 @@ public sealed class ClusterPainter
             if (PitTable?.View.Table != null)
             {
                 canvas.Save();
-                canvas.ClipRect(new SKRect(tb.X, tb.Y, tb.Right, tb.Bottom));
-                canvas.Translate(tb.X, tb.Y);
-                PitTable.Theme = Theme;
-                PitTable.Draw(canvas, (int)tb.W, (int)tb.H);
-                canvas.Restore();
+                try
+                {
+                    canvas.ClipRect(new SKRect(tb.X, tb.Y, tb.Right, tb.Bottom));
+                    canvas.Translate(tb.X, tb.Y);
+                    PitTable.Theme = Theme;
+                    PitTable.Draw(canvas, Math.Max(1, (int)tb.W), Math.Max(1, (int)tb.H));
+                }
+                finally { canvas.Restore(); }
             }
             else DrawTablePlaceholder(canvas, tb, st);
         }
